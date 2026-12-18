@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- **`POST /api/admin/tokens-provision` route + `provision_voting_entitlements` RPC (private + public) removed (pentest finding F9, Option C; migration item 52 — not yet applied to hosted).** The batch-provision RPC created VOTING entitlements with `channel_sent='NONE'` and a server-side raw hash nobody holds, after which `tokens-dispatch` refused those members ("Already has an unused VOTING token") — a provision-then-dispatch dead end that silently locked provisioned members out of digital voting (live-confirmed 2026-12-18). Digital links are issued exclusively via `tokens-dispatch`; paper entitlements are created lazily by `check_in_paper_voter`. `ensure_voting_entitlement` is retained (used by dispatch + paper check-in). The baseline `schema.sql` no longer defines the RPC; the migration is idempotent (`DROP FUNCTION IF EXISTS`).
+
 ## [0.18.1] - 2026-10-22
 
 **Security suite hardening: S15 pins the item-51 end state (no `photo_url`) as a standing invariant.** Repo-only change (suite + docs) — no app or DB changes, no redeploy required.
