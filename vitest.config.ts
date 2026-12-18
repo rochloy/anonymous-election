@@ -14,6 +14,7 @@ export default defineConfig({
       'reporting-route.test.ts',
       'wipe-completeness-regression.test.ts',
       'email-send.test.ts',
+      'phase-email-failure.test.ts',
     ],
     clearMocks: true,
   },
