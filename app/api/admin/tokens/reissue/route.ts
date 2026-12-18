@@ -5,6 +5,7 @@ import { insertAuditLog } from '@/lib/audit-log';
 import { Resend } from 'resend';
 import crypto from 'crypto';
 import { UUID_REGEX } from '@/lib/input-validation';
+import { sendEmail } from '@/lib/email';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -103,26 +104,25 @@ export async function POST(req: Request) {
       const magicLink = `${process.env.APP_BASE_URL || 'http://localhost:3000'}/${linkPath}/${rawToken}`;
 
       if (process.env.RESEND_API_KEY && resend) {
-        try {
-          await resend.emails.send({
-            from: process.env.FROM_EMAIL || 'Elections <elections@example.com>',
-            to: member.email,
-            subject: token.type === 'VOTING' ? 'Updated voting link' : 'Updated nomination link',
-            html: `
-              <p>Hello ${member.full_name},</p>
-              <p>Your previous ${token.type.toLowerCase()} link has been voided.</p>
-              <p>Use this new link:</p>
-              <p><a href="${magicLink}">${magicLink}</a></p>
-            `,
-            text: `Hello ${member.full_name},
+        const result = await sendEmail(resend, {
+          from: process.env.FROM_EMAIL || 'Elections <elections@example.com>',
+          to: member.email,
+          subject: token.type === 'VOTING' ? 'Updated voting link' : 'Updated nomination link',
+          html: `
+            <p>Hello ${member.full_name},</p>
+            <p>Your previous ${token.type.toLowerCase()} link has been voided.</p>
+            <p>Use this new link:</p>
+            <p><a href="${magicLink}">${magicLink}</a></p>
+          `,
+          text: `Hello ${member.full_name},
 
 Your previous ${token.type.toLowerCase()} link has been voided.
 Use this new link:
 
 ${magicLink}`,
-          });
-        } catch (emailError) {
-          warning = `Token was reissued, but email delivery failed: ${emailError instanceof Error ? emailError.message : 'Unknown error'}`;
+        });
+        if (!result.ok) {
+          warning = `Token was reissued, but email delivery failed: ${result.error}`;
         }
       } else {
         warning = 'Token was reissued, but email delivery is not configured.';
