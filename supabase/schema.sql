@@ -1251,90 +1251,6 @@ $$;
 
 
 ALTER FUNCTION private.paper_pool_reconciliation() OWNER TO postgres;
-
---
--- Name: provision_voting_entitlements(uuid[], uuid); Type: FUNCTION; Schema: private; Owner: postgres
---
-
-CREATE FUNCTION private.provision_voting_entitlements(p_member_ids uuid[] DEFAULT NULL::uuid[], p_admin_id uuid DEFAULT NULL::uuid) RETURNS TABLE(requested_count integer, created_count integer, existing_count integer, ineligible_count integer, consumed_count integer, integrity_failed_count integer)
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'private', 'extensions'
-    AS $$
-DECLARE
-  v_member RECORD;
-  v_result RECORD;
-  v_requested_count INT := 0;
-  v_created_count INT := 0;
-  v_existing_count INT := 0;
-  v_ineligible_count INT := 0;
-  v_consumed_count INT := 0;
-  v_integrity_failed_count INT := 0;
-BEGIN
-  FOR v_member IN
-    SELECT m.id, m.voting_eligible
-    FROM members m
-    WHERE m.is_active = TRUE
-      AND (p_member_ids IS NULL OR m.id = ANY(p_member_ids))
-  LOOP
-    v_requested_count := v_requested_count + 1;
-
-    IF v_member.voting_eligible IS NOT TRUE THEN
-      v_ineligible_count := v_ineligible_count + 1;
-      CONTINUE;
-    END IF;
-
-    SELECT * INTO v_result
-    FROM private.ensure_voting_entitlement(v_member.id, p_admin_id, NULL, 'NONE');
-
-    IF v_result.success IS TRUE THEN
-      IF v_result.created IS TRUE THEN
-        v_created_count := v_created_count + 1;
-      ELSE
-        v_existing_count := v_existing_count + 1;
-      END IF;
-    ELSIF v_result.code = 'VOTER_INELIGIBLE' THEN
-      v_ineligible_count := v_ineligible_count + 1;
-    ELSIF v_result.code = 'ENTITLEMENT_CONSUMED' THEN
-      v_consumed_count := v_consumed_count + 1;
-    ELSIF v_result.code = 'INTEGRITY_ERROR' THEN
-      v_integrity_failed_count := v_integrity_failed_count + 1;
-    ELSE
-      v_integrity_failed_count := v_integrity_failed_count + 1;
-    END IF;
-  END LOOP;
-
-  -- SEC-18: route through the hash-chaining audit RPC, NOT a raw insert.
-  -- A direct INSERT would leave record_hash/previous_hash NULL and break the
-  -- tamper-evident chain. insert_audit_log is SECURITY DEFINER and computes the
-  -- chain via compute_audit_log_hash.
-  PERFORM public.insert_audit_log(
-    'ENTITLEMENTS_PROVISIONED',
-    p_admin_id,
-    NULL::UUID,
-    jsonb_build_object(
-      'requested_count', v_requested_count,
-      'created_count', v_created_count,
-      'existing_count', v_existing_count,
-      'ineligible_count', v_ineligible_count,
-      'consumed_count', v_consumed_count,
-      'integrity_failed_count', v_integrity_failed_count
-    )
-  );
-
-  RETURN QUERY
-  SELECT
-    v_requested_count,
-    v_created_count,
-    v_existing_count,
-    v_ineligible_count,
-    v_consumed_count,
-    v_integrity_failed_count;
-END;
-$$;
-
-
-ALTER FUNCTION private.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) OWNER TO postgres;
-
 --
 -- Name: purge_roster_pii(uuid, text, text); Type: FUNCTION; Schema: private; Owner: postgres
 --
@@ -2834,21 +2750,6 @@ CREATE FUNCTION public.paper_pool_reconciliation() RETURNS TABLE(checked_in_coun
 
 
 ALTER FUNCTION public.paper_pool_reconciliation() OWNER TO postgres;
-
---
--- Name: provision_voting_entitlements(uuid[], uuid); Type: FUNCTION; Schema: public; Owner: postgres
---
-
-CREATE FUNCTION public.provision_voting_entitlements(p_member_ids uuid[] DEFAULT NULL::uuid[], p_admin_id uuid DEFAULT NULL::uuid) RETURNS TABLE(requested_count integer, created_count integer, existing_count integer, ineligible_count integer, consumed_count integer, integrity_failed_count integer)
-    LANGUAGE sql SECURITY DEFINER
-    SET search_path TO 'public', 'private'
-    AS $$
-  SELECT * FROM private.provision_voting_entitlements(p_member_ids, p_admin_id);
-$$;
-
-
-ALTER FUNCTION public.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) OWNER TO postgres;
-
 --
 -- Name: purge_roster_pii(uuid, text, text); Type: FUNCTION; Schema: public; Owner: postgres
 --
@@ -4736,14 +4637,6 @@ GRANT ALL ON FUNCTION private.paper_pool_reconciliation() TO service_role;
 
 
 --
--- Name: FUNCTION provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid); Type: ACL; Schema: private; Owner: postgres
---
-
-REVOKE ALL ON FUNCTION private.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION private.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) TO service_role;
-
-
---
 -- Name: FUNCTION purge_roster_pii(p_admin_id uuid, p_stage text, p_confirm text); Type: ACL; Schema: private; Owner: postgres
 --
 
@@ -5085,14 +4978,6 @@ GRANT ALL ON FUNCTION public.issue_preprinted_paper_ballot(p_ballot_id text, p_m
 
 REVOKE ALL ON FUNCTION public.paper_pool_reconciliation() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.paper_pool_reconciliation() TO service_role;
-
-
---
--- Name: FUNCTION provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid); Type: ACL; Schema: public; Owner: postgres
---
-
-REVOKE ALL ON FUNCTION public.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) TO service_role;
 
 
 --
