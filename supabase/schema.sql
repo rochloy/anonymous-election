@@ -1,10 +1,10 @@
 -- supabase/schema.sql — Stage 2 consolidated baseline
 --
 -- Point-in-time snapshot of the live database's APPLICATION schemas
--- (public, private, governance) at canonical migration item 50, generated
--- 2026-10-08 via schema-only pg_dump. This REPLACES the day-one file that F15
--- mechanically disarmed (it was ~41 migrations stale and rebuilt an insecure
--- database); a supported fresh-rebuild path exists again.
+-- (public, private, governance) at canonical migration item 53, generated
+-- 2026-12-19 via schema-only pg_dump (re-snapshot of the item-50 baseline
+-- first generated 2026-10-08; items 51-53 are now included). The day-one file
+-- this lineage replaced was mechanically disarmed by F15.
 --
 -- How to rebuild a fresh Supabase project:
 --   1. Run this file in the SQL Editor (or psql as the project's postgres
@@ -13,11 +13,11 @@
 --      the f4_public_reader role. Supabase stock roles (anon, authenticated,
 --      service_role, supabase_admin) are assumed to exist.
 --   2. Apply any migrations numbered ABOVE the snapshot item (none yet at
---      item 50; check docs/TECHNICAL_GUIDE.md "Database Migrations" for the
+--      item 53; check docs/TECHNICAL_GUIDE.md "Database Migrations" for the
 --      canonical run order).
 --   3. Optionally seed test data (supabase/seed.sql) or import real members.
 --   4. Verify: npm run test:db-security (or scripts/test-db-security.sh
---      hosted) — the standing 15-check suite is this baseline's acceptance
+--      hosted) — the standing 17-check suite is this baseline's acceptance
 --      test.
 --
 -- Deliberately stripped from the raw dump: the 12 platform-owned
@@ -30,6 +30,8 @@
 -- mechanical edits (verified by the build script):
 --   * `CREATE SCHEMA public;` -> `CREATE SCHEMA IF NOT EXISTS public;`
 --     (public always pre-exists on a Supabase project)
+--   * the 12 `ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin` lines removed
+--     (see above)
 
 -- ---------------------------------------------------------------------------
 -- Self-contained pre-requisites (idempotent).
@@ -56,14 +58,14 @@ GRANT CREATE ON SCHEMA public TO f4_public_reader;
 GRANT f4_public_reader TO postgres WITH SET OPTION;
 
 -- ---------------------------------------------------------------------------
--- Verbatim pg_dump body (application schemas, snapshot at item 50).
+-- Verbatim pg_dump body (application schemas, snapshot at item 53).
 -- ---------------------------------------------------------------------------
 
 --
 -- PostgreSQL database dump
 --
 
-\restrict vgWAUjqTlImCgHiiCGjkd7AyrBh68aHSVIQiOKmu4sukQwSjD2Xw8bRWpK8Jm0u
+\restrict 3bkRrj6RXq33TnNclpgJpcAg4aJeauj50Tm0iWAULryTgcW91DIphzmUUSmyCG7
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -532,6 +534,13 @@ BEGIN
   SELECT is_used, voided_at INTO v_token_is_used, v_token_voided FROM tokens WHERE id = v_token_id FOR UPDATE;
   IF NOT FOUND OR v_token_voided IS NOT NULL OR v_token_is_used IS TRUE THEN
     RETURN QUERY SELECT FALSE, 'Voting entitlement is no longer valid.'::TEXT, NULL::TEXT, NULL::TEXT; RETURN;
+  END IF;
+  -- F3 (Tier-1 pentest fix): reject votes for candidates that are not active.
+  -- Matches submit_paper_vote's existing guard; without it a digital vote for a
+  -- deactivated candidate is accepted and then silently vanishes from the
+  -- published results list while still counting toward totalVotes.
+  IF NOT EXISTS (SELECT 1 FROM candidates WHERE id = p_candidate_id AND is_active = TRUE) THEN
+    RETURN QUERY SELECT FALSE, 'Candidate not found or inactive.'::TEXT, NULL::TEXT, NULL::TEXT; RETURN;
   END IF;
 
   v_payload := 'DIGITAL:' || encode(gen_random_bytes(32), 'hex');
@@ -1253,89 +1262,6 @@ $$;
 ALTER FUNCTION private.paper_pool_reconciliation() OWNER TO postgres;
 
 --
--- Name: provision_voting_entitlements(uuid[], uuid); Type: FUNCTION; Schema: private; Owner: postgres
---
-
-CREATE FUNCTION private.provision_voting_entitlements(p_member_ids uuid[] DEFAULT NULL::uuid[], p_admin_id uuid DEFAULT NULL::uuid) RETURNS TABLE(requested_count integer, created_count integer, existing_count integer, ineligible_count integer, consumed_count integer, integrity_failed_count integer)
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'private', 'extensions'
-    AS $$
-DECLARE
-  v_member RECORD;
-  v_result RECORD;
-  v_requested_count INT := 0;
-  v_created_count INT := 0;
-  v_existing_count INT := 0;
-  v_ineligible_count INT := 0;
-  v_consumed_count INT := 0;
-  v_integrity_failed_count INT := 0;
-BEGIN
-  FOR v_member IN
-    SELECT m.id, m.voting_eligible
-    FROM members m
-    WHERE m.is_active = TRUE
-      AND (p_member_ids IS NULL OR m.id = ANY(p_member_ids))
-  LOOP
-    v_requested_count := v_requested_count + 1;
-
-    IF v_member.voting_eligible IS NOT TRUE THEN
-      v_ineligible_count := v_ineligible_count + 1;
-      CONTINUE;
-    END IF;
-
-    SELECT * INTO v_result
-    FROM private.ensure_voting_entitlement(v_member.id, p_admin_id, NULL, 'NONE');
-
-    IF v_result.success IS TRUE THEN
-      IF v_result.created IS TRUE THEN
-        v_created_count := v_created_count + 1;
-      ELSE
-        v_existing_count := v_existing_count + 1;
-      END IF;
-    ELSIF v_result.code = 'VOTER_INELIGIBLE' THEN
-      v_ineligible_count := v_ineligible_count + 1;
-    ELSIF v_result.code = 'ENTITLEMENT_CONSUMED' THEN
-      v_consumed_count := v_consumed_count + 1;
-    ELSIF v_result.code = 'INTEGRITY_ERROR' THEN
-      v_integrity_failed_count := v_integrity_failed_count + 1;
-    ELSE
-      v_integrity_failed_count := v_integrity_failed_count + 1;
-    END IF;
-  END LOOP;
-
-  -- SEC-18: route through the hash-chaining audit RPC, NOT a raw insert.
-  -- A direct INSERT would leave record_hash/previous_hash NULL and break the
-  -- tamper-evident chain. insert_audit_log is SECURITY DEFINER and computes the
-  -- chain via compute_audit_log_hash.
-  PERFORM public.insert_audit_log(
-    'ENTITLEMENTS_PROVISIONED',
-    p_admin_id,
-    NULL::UUID,
-    jsonb_build_object(
-      'requested_count', v_requested_count,
-      'created_count', v_created_count,
-      'existing_count', v_existing_count,
-      'ineligible_count', v_ineligible_count,
-      'consumed_count', v_consumed_count,
-      'integrity_failed_count', v_integrity_failed_count
-    )
-  );
-
-  RETURN QUERY
-  SELECT
-    v_requested_count,
-    v_created_count,
-    v_existing_count,
-    v_ineligible_count,
-    v_consumed_count,
-    v_integrity_failed_count;
-END;
-$$;
-
-
-ALTER FUNCTION private.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) OWNER TO postgres;
-
---
 -- Name: purge_roster_pii(uuid, text, text); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
@@ -1785,6 +1711,13 @@ BEGIN
   WHERE member_id = v_member_id AND status IN ('ISSUED', 'ISSUED_TO_VOTER', 'VOTED') FOR SHARE;
   IF FOUND THEN
     RETURN QUERY SELECT FALSE, 'A paper ballot has already been issued for this member.'::TEXT, NULL::TEXT, NULL::TEXT; RETURN;
+  END IF;
+  -- F3 (Tier-1 pentest fix): reject votes for candidates that are not active.
+  -- Matches submit_paper_vote's existing guard; without it a digital vote for a
+  -- deactivated candidate is accepted and then silently vanishes from the
+  -- published results list while still counting toward totalVotes.
+  IF NOT EXISTS (SELECT 1 FROM candidates WHERE id = p_candidate_id AND is_active = TRUE) THEN
+    RETURN QUERY SELECT FALSE, 'Candidate not found or inactive.'::TEXT, NULL::TEXT, NULL::TEXT; RETURN;
   END IF;
 
   v_payload := 'DIGITAL:' || encode(gen_random_bytes(32), 'hex');
@@ -2483,8 +2416,7 @@ CREATE FUNCTION public.f4_candidates() RETURNS jsonb
       pg_catalog.jsonb_build_object(
         'id', c.id,
         'full_name', c.full_name,
-        'statement', c.statement,
-        'photo_url', c.photo_url
+        'statement', c.statement
       )
       ORDER BY c.created_at ASC, c.id ASC
     ),
@@ -2593,9 +2525,14 @@ BEGIN
     v_receipt := pg_catalog.lower(v_receipt);
   END IF;
 
+  -- F3 (Tier-1 pentest fix): count only votes for active candidates so
+  -- totalVotes reconciles with the listed results (which filter
+  -- c.is_active = true) and published percentages sum to 100.
   SELECT pg_catalog.count(b.candidate_id)
     INTO v_total_votes
-  FROM public.ballots AS b;
+  FROM public.ballots AS b
+  JOIN public.candidates AS c ON c.id = b.candidate_id
+  WHERE c.is_active = true;
 
   IF v_receipt IS NOT NULL THEN
     SELECT EXISTS(
@@ -2620,7 +2557,6 @@ BEGIN
         'id', c.id,
         'full_name', c.full_name,
         'statement', c.statement,
-        'photo_url', c.photo_url,
         'votes', pg_catalog.count(b.candidate_id),
         'percentage', CASE
           WHEN v_total_votes > 0
@@ -2632,7 +2568,7 @@ BEGIN
     LEFT JOIN public.ballots AS b
       ON b.candidate_id = c.id
     WHERE c.is_active = true
-    GROUP BY c.id, c.full_name, c.statement, c.photo_url, c.created_at
+    GROUP BY c.id, c.full_name, c.statement, c.created_at
   ) AS r;
 
   RETURN pg_catalog.jsonb_build_object(
@@ -2834,20 +2770,6 @@ CREATE FUNCTION public.paper_pool_reconciliation() RETURNS TABLE(checked_in_coun
 
 
 ALTER FUNCTION public.paper_pool_reconciliation() OWNER TO postgres;
-
---
--- Name: provision_voting_entitlements(uuid[], uuid); Type: FUNCTION; Schema: public; Owner: postgres
---
-
-CREATE FUNCTION public.provision_voting_entitlements(p_member_ids uuid[] DEFAULT NULL::uuid[], p_admin_id uuid DEFAULT NULL::uuid) RETURNS TABLE(requested_count integer, created_count integer, existing_count integer, ineligible_count integer, consumed_count integer, integrity_failed_count integer)
-    LANGUAGE sql SECURITY DEFINER
-    SET search_path TO 'public', 'private'
-    AS $$
-  SELECT * FROM private.provision_voting_entitlements(p_member_ids, p_admin_id);
-$$;
-
-
-ALTER FUNCTION public.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) OWNER TO postgres;
 
 --
 -- Name: purge_roster_pii(uuid, text, text); Type: FUNCTION; Schema: public; Owner: postgres
@@ -3281,7 +3203,6 @@ CREATE TABLE public.candidates (
     id uuid DEFAULT extensions.uuid_generate_v4() NOT NULL,
     full_name character varying(100) NOT NULL,
     statement text,
-    photo_url text,
     is_active boolean DEFAULT true,
     created_at timestamp with time zone DEFAULT now()
 );
@@ -4736,14 +4657,6 @@ GRANT ALL ON FUNCTION private.paper_pool_reconciliation() TO service_role;
 
 
 --
--- Name: FUNCTION provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid); Type: ACL; Schema: private; Owner: postgres
---
-
-REVOKE ALL ON FUNCTION private.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION private.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) TO service_role;
-
-
---
 -- Name: FUNCTION purge_roster_pii(p_admin_id uuid, p_stage text, p_confirm text); Type: ACL; Schema: private; Owner: postgres
 --
 
@@ -5088,14 +5001,6 @@ GRANT ALL ON FUNCTION public.paper_pool_reconciliation() TO service_role;
 
 
 --
--- Name: FUNCTION provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid); Type: ACL; Schema: public; Owner: postgres
---
-
-REVOKE ALL ON FUNCTION public.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION public.provision_voting_entitlements(p_member_ids uuid[], p_admin_id uuid) TO service_role;
-
-
---
 -- Name: FUNCTION purge_roster_pii(p_admin_id uuid, p_stage text, p_confirm text); Type: ACL; Schema: public; Owner: postgres
 --
 
@@ -5343,13 +5248,6 @@ GRANT SELECT(statement) ON TABLE public.candidates TO f4_public_reader;
 
 
 --
--- Name: COLUMN candidates.photo_url; Type: ACL; Schema: public; Owner: postgres
---
-
-GRANT SELECT(photo_url) ON TABLE public.candidates TO f4_public_reader;
-
-
---
 -- Name: COLUMN candidates.is_active; Type: ACL; Schema: public; Owner: postgres
 --
 
@@ -5547,7 +5445,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES 
 -- PostgreSQL database dump complete
 --
 
-\unrestrict vgWAUjqTlImCgHiiCGjkd7AyrBh68aHSVIQiOKmu4sukQwSjD2Xw8bRWpK8Jm0u
+\unrestrict 3bkRrj6RXq33TnNclpgJpcAg4aJeauj50Tm0iWAULryTgcW91DIphzmUUSmyCG7
 
 
 -- ---------------------------------------------------------------------------
