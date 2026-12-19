@@ -206,7 +206,7 @@ described at item 46 is **not** that general-purpose recipe. For changes to the 
 hosted database, apply only the new terminal migration after the already-applied items,
 subject to its own approval and verification gates.
 
-1. `supabase/schema.sql` — **Consolidated baseline (2026-10-08; re-snapshot at item 54 on 2026-12-19): supersedes historical items 2–54 for fresh rebuilds.** A verified point-in-time snapshot of the live application schemas at item 54, self-contained (creates the `extensions` schema, the `uuid-ossp`/`pg_trgm`/`pgcrypto` extensions, and the `f4_public_reader` role). Items 2–47 below are the historical application-order record — they are all already included in the baseline; do NOT replay them onto a baseline-built database. Accepted by the standing security-invariant suite (`npm run test:db-security`) plus a full paper-vote happy-path probe against a baseline-built local database.
+1. `supabase/schema.sql` — **Consolidated baseline (2026-10-08; re-snapshot at item 56 on 2026-12-19): supersedes historical items 2–56 for fresh rebuilds.** A verified point-in-time snapshot of the live application schemas at item 56, self-contained (creates the `extensions` schema, the `uuid-ossp`/`pg_trgm`/`pgcrypto` extensions, and the `f4_public_reader` role). Items 2–47 below are the historical application-order record — they are all already included in the baseline; do NOT replay them onto a baseline-built database. Accepted by the standing security-invariant suite (`npm run test:db-security`) plus a full paper-vote happy-path probe against a baseline-built local database.
 2. `supabase/migration_paper_ballots.sql`
 3. `supabase/migration_fix_paper_rpcs.sql`
 4. `supabase/migration_public_wrappers.sql`
@@ -285,9 +285,9 @@ subject to its own approval and verification gates.
 
 54. `supabase/migration_freeze_candidates_during_voting.sql` — **Candidate list frozen once voting opens (F3 follow-up, Option A).** Row-level BEFORE INSERT/UPDATE/DELETE trigger `trg_candidates_frozen_during_voting` on `public.candidates` (function `private.enforce_candidates_frozen_during_voting`, SECURITY DEFINER, empty search_path, PUBLIC/anon/authenticated revoked) raises `check_violation` when the phase is VOTING, VOTING_CLOSED or COMPLETED — the same freeze point as `paper_ballot_layout`. Reads the phase `FOR SHARE` so edits serialize with phase changes. TRUNCATE (SETUP-only wipe, `seed.sql`) is unaffected; `seed.sql` now opens VOTING after loading candidates. Companion app change: `app/api/admin/candidates` returns 409 for POST/PATCH/DELETE from VOTING onward (and maps a racing trigger error to 409); the dashboard disables the controls. Pinned by suite check S18. **Hosted-applied 2026-12-19**; included in the item-54 baseline re-snapshot.
 
-55. `supabase/migration_phase_integrity.sql` — **Phase gates for votes, paper ballots and election dates (pentest F8 + F4, v0.21.0).** Trigger function `private.enforce_vote_phase` (reads the phase `FOR SHARE`) on `ballots`, `anonymous_paper_blanks` and `paper_ballots` (INSERT/UPDATE): digital ballot = VOTING; paper ballot insert/correct = VOTING, VOTING_CLOSED; blank printing = SETUP..VOTING; blank cast/void = VOTING, VOTING_CLOSED; paper issue + check-in = VOTING; spoil = VOTING, VOTING_CLOSED. `private.enforce_election_dates_phase` on `election_settings` date columns: during VOTING only `voting_end`, only later; none from VOTING_CLOSED. DELETE/TRUNCATE ungated (SETUP-only wipe). Also: `f4_results` STABLE; `pg_temp` last in the digital vote writers' `search_path`. Pinned by S19/S20; behavioral matrix `supabase/test_phase_gates_local.sql`.
+55. `supabase/migration_phase_integrity.sql` — **Phase gates for votes, paper ballots and election dates (pentest F8 + F4, v0.21.0).** Trigger function `private.enforce_vote_phase` (reads the phase `FOR SHARE`) on `ballots`, `anonymous_paper_blanks` and `paper_ballots` (INSERT/UPDATE): digital ballot = VOTING; paper ballot insert/correct = VOTING, VOTING_CLOSED; blank printing = SETUP..VOTING; blank cast/void = VOTING, VOTING_CLOSED; paper issue + check-in = VOTING; spoil = VOTING, VOTING_CLOSED. `private.enforce_election_dates_phase` on `election_settings` date columns: during VOTING only `voting_end`, only later; none from VOTING_CLOSED. DELETE/TRUNCATE ungated (SETUP-only wipe). Also: `f4_results` STABLE; `pg_temp` last in the digital vote writers' `search_path`. Pinned by S19/S20; behavioral matrix `supabase/test_phase_gates_local.sql`. **Hosted-applied 2026-12-19**; included in the item-56 baseline re-snapshot.
 
-56. `supabase/migration_audit_log_no_personal_data.sql` — **Audit log rejects personal data (pentest F7, v0.22.0).** Adds validated CHECK `vote_audit_log_no_personal_data_chk`: `details` may not contain keys `full_name`, `member_name`, `member_code`, `email`, `phone`, `participation_date`. Existing rows are not rewritten (append-only hash chain); the VALID add requires no violating rows (hosted had 0 audit rows at the time). Pinned by S21. App side: audit details carry IDs only at `app/api/admin/{candidates,members-manage,paper-check-in}`; failures are logged via `logError`.
+56. `supabase/migration_audit_log_no_personal_data.sql` — **Audit log rejects personal data (pentest F7, v0.22.0).** Adds validated CHECK `vote_audit_log_no_personal_data_chk`: `details` may not contain keys `full_name`, `member_name`, `member_code`, `email`, `phone`, `participation_date`. Existing rows are not rewritten (append-only hash chain); the VALID add requires no violating rows (hosted had 0 audit rows at the time). Pinned by S21. App side: audit details carry IDs only at `app/api/admin/{candidates,members-manage,paper-check-in}`; failures are logged via `logError`. **Hosted-applied 2026-12-19**; included in the item-56 baseline re-snapshot.
 
    > Local harness note: the standalone local `/tmp` SQL driver/parser currently pins canonical item 45. If replay is attempted after adding canonical item 46+ to docs, update that local driver manifest first (do not assume auto-discovery).
 
@@ -386,7 +386,7 @@ fixture**, not a provisioning tool: one run resets the database to a single know
 (every run wipes first).
 
 > **✅ Fresh-rebuild path restored (2026-10-08).** `supabase/schema.sql` is now the
-> consolidated baseline (snapshot at item 54, re-taken 2026-12-19). The procedure below is executable again.
+> consolidated baseline (snapshot at item 56, re-taken 2026-12-19). The procedure below is executable again.
 
 Procedure:
 
@@ -396,13 +396,13 @@ Procedure:
    meta-commands, and single-transaction guarantees a failed run leaves nothing behind. It is self-contained: it creates the `extensions` schema,
    the required extensions (`uuid-ossp`, `pg_trgm`, `pgcrypto`), and the `f4_public_reader`
    role, then builds all application schemas verbatim. Do NOT also replay the historical
-   migration list — the baseline already includes items 1–54.
-2. Apply any migrations numbered **above item 54** (see the canonical run order above;
+   migration list — the baseline already includes items 1–56.
+2. Apply any migrations numbered **above item 56** (see the canonical run order above;
    none yet).
 3. Optionally run `supabase/seed.sql` **last**. It wipes all election-scoped tables, then
    loads the fixture and sets phase = `VOTING`.
 4. Verify with `npm run test:db-security` (or `scripts/test-db-security.sh hosted`) — the
-   standing 18-check suite is the baseline's acceptance test. On 2026-10-08 it passed
+   standing 21-check suite is the baseline's acceptance test. On 2026-10-08 it passed
    against a baseline-built local database together with a full paper-vote happy-path
    probe (cast → PB- receipt verify → ballot-ID verify → short-code generation).
 

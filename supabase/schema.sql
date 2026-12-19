@@ -1,9 +1,9 @@
 -- supabase/schema.sql — Stage 2 consolidated baseline
 --
 -- Point-in-time snapshot of the live database's APPLICATION schemas
--- (public, private, governance) at canonical migration item 54, generated
+-- (public, private, governance) at canonical migration item 56, generated
 -- 2026-12-19 via schema-only pg_dump (re-snapshot of the item-50 baseline
--- first generated 2026-10-08; items 51-54 are now included). The day-one file
+-- first generated 2026-10-08; items 51-56 are now included). The day-one file
 -- this lineage replaced was mechanically disarmed by F15.
 --
 -- How to rebuild a fresh Supabase project:
@@ -17,11 +17,11 @@
 --      the f4_public_reader role. Supabase stock roles (anon, authenticated,
 --      service_role, supabase_admin) are assumed to exist.
 --   2. Apply any migrations numbered ABOVE the snapshot item (none yet at
---      item 54; check docs/TECHNICAL_GUIDE.md "Database Migrations" for the
+--      item 56; check docs/TECHNICAL_GUIDE.md "Database Migrations" for the
 --      canonical run order).
 --   3. Optionally seed test data (supabase/seed.sql) or import real members.
 --   4. Verify: npm run test:db-security (or scripts/test-db-security.sh
---      hosted) — the standing 18-check suite is this baseline's acceptance
+--      hosted) — the standing 21-check suite is this baseline's acceptance
 --      test.
 --
 -- Deliberately stripped from the raw dump: the 12 platform-owned
@@ -62,14 +62,14 @@ GRANT CREATE ON SCHEMA public TO f4_public_reader;
 GRANT f4_public_reader TO postgres WITH SET OPTION;
 
 -- ---------------------------------------------------------------------------
--- Verbatim pg_dump body (application schemas, snapshot at item 54).
+-- Verbatim pg_dump body (application schemas, snapshot at item 56).
 -- ---------------------------------------------------------------------------
 
 --
 -- PostgreSQL database dump
 --
 
-\restrict 4gurDRvG6kXsWsrhvQBfku4VjDxPJkoQnMd927TXM2rKDV2rVt268z1w2X5Wz89
+\restrict ha9RhrvhRV88f4uZnuptHK9lC33dF2JVU0Lubc2udgVjK44W2ehipfnEvxKcato
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -503,7 +503,7 @@ ALTER FUNCTION private.assert_member_creation_allowed() OWNER TO postgres;
 
 CREATE FUNCTION private.cast_anonymous_digital_vote(p_credential text, p_candidate_id uuid) RETURNS TABLE(o_success boolean, o_message text, o_receipt_code text, o_ballot_id text)
     LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'private', 'extensions'
+    SET search_path TO 'public', 'private', 'extensions', 'pg_temp'
     AS $$
 DECLARE
   v_credential_hash TEXT; v_cred_id UUID; v_cred_status VARCHAR(10); v_token_id UUID;
@@ -899,6 +899,43 @@ $$;
 ALTER FUNCTION private.enforce_candidates_frozen_during_voting() OWNER TO postgres;
 
 --
+-- Name: enforce_election_dates_phase(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.enforce_election_dates_phase() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_phase text := OLD.current_phase::text;
+BEGIN
+  IF v_phase IN ('VOTING_CLOSED', 'COMPLETED') THEN
+    RAISE EXCEPTION 'election dates cannot change in phase %', v_phase
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  IF v_phase = 'VOTING' THEN
+    IF NEW.nomination_start IS DISTINCT FROM OLD.nomination_start
+       OR NEW.nomination_end IS DISTINCT FROM OLD.nomination_end
+       OR NEW.voting_start IS DISTINCT FROM OLD.voting_start THEN
+      RAISE EXCEPTION 'during voting only the voting end date can change'
+        USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.voting_end IS DISTINCT FROM OLD.voting_end
+       AND (OLD.voting_end IS NULL OR NEW.voting_end IS NULL OR NEW.voting_end <= OLD.voting_end) THEN
+      RAISE EXCEPTION 'during voting the voting end date can only be extended'
+        USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION private.enforce_election_dates_phase() OWNER TO postgres;
+
+--
 -- Name: enforce_paper_ballot_layout_immutable(); Type: FUNCTION; Schema: private; Owner: postgres
 --
 
@@ -944,6 +981,58 @@ $$;
 
 
 ALTER FUNCTION private.enforce_token_eligibility() OWNER TO postgres;
+
+--
+-- Name: enforce_vote_phase(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.enforce_vote_phase() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_phase text;
+  v_allowed text[];
+  v_what text;
+BEGIN
+  SELECT s.current_phase::text INTO v_phase
+    FROM public.election_settings AS s
+   WHERE s.id = 1
+     FOR SHARE;
+
+  IF TG_TABLE_NAME = 'ballots' THEN
+    IF TG_OP = 'INSERT' AND NEW.channel = 'DIGITAL' THEN
+      v_allowed := ARRAY['VOTING']; v_what := 'digital votes';
+    ELSE
+      v_allowed := ARRAY['VOTING', 'VOTING_CLOSED']; v_what := 'paper votes';
+    END IF;
+  ELSIF TG_TABLE_NAME = 'anonymous_paper_blanks' THEN
+    IF TG_OP = 'INSERT' THEN
+      v_allowed := ARRAY['SETUP', 'NOMINATION', 'NOMINATION_CLOSED', 'VOTING']; v_what := 'printing paper ballots';
+    ELSE
+      v_allowed := ARRAY['VOTING', 'VOTING_CLOSED']; v_what := 'recording or voiding paper ballots';
+    END IF;
+  ELSIF TG_TABLE_NAME = 'paper_ballots' THEN
+    IF TG_OP = 'INSERT'
+       OR (NEW.status::text = 'ISSUED_TO_VOTER' AND OLD.status IS DISTINCT FROM NEW.status) THEN
+      v_allowed := ARRAY['VOTING']; v_what := 'issuing or checking in paper ballots';
+    ELSE
+      v_allowed := ARRAY['VOTING', 'VOTING_CLOSED']; v_what := 'spoiling paper ballots';
+    END IF;
+  ELSE
+    RAISE EXCEPTION 'enforce_vote_phase attached to unexpected table %', TG_TABLE_NAME;
+  END IF;
+
+  IF v_phase IS NULL OR NOT (v_phase = ANY (v_allowed)) THEN
+    RAISE EXCEPTION '% not allowed in phase %', v_what, COALESCE(v_phase, 'UNKNOWN')
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION private.enforce_vote_phase() OWNER TO postgres;
 
 --
 -- Name: ensure_voting_entitlement(uuid, uuid, character varying, character varying); Type: FUNCTION; Schema: private; Owner: postgres
@@ -1702,7 +1791,7 @@ ALTER FUNCTION private.spoil_paper_check_in(p_short_code text, p_reason text, p_
 
 CREATE FUNCTION private.submit_anonymous_vote(p_token_hash character varying, p_candidate_id uuid) RETURNS TABLE(success boolean, message text, receipt_code text, ballot_id text)
     LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'private', 'extensions'
+    SET search_path TO 'public', 'private', 'extensions', 'pg_temp'
     AS $$
 DECLARE
   v_token_id UUID; v_member_id UUID; v_is_used BOOLEAN; v_expires_at TIMESTAMPTZ; v_voided_at TIMESTAMPTZ;
@@ -2526,7 +2615,7 @@ ALTER FUNCTION public.f4_election_status() OWNER TO f4_public_reader;
 --
 
 CREATE FUNCTION public.f4_results(p_receipt_code text) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
 DECLARE
@@ -3515,6 +3604,7 @@ CREATE TABLE public.vote_audit_log (
     created_at timestamp with time zone DEFAULT now(),
     record_hash character(64),
     previous_hash character(64),
+    CONSTRAINT vote_audit_log_no_personal_data_chk CHECK ((NOT (COALESCE(details, '{}'::jsonb) ?| ARRAY['full_name'::text, 'member_name'::text, 'member_code'::text, 'email'::text, 'phone'::text, 'participation_date'::text]))),
     CONSTRAINT vote_audit_log_wave6_no_colocation_chk CHECK (((member_id IS NULL) OR ((ballot_id IS NULL) AND (candidate_id IS NULL) AND (NOT (COALESCE(details, '{}'::jsonb) ? 'ballot_id'::text)) AND (NOT (COALESCE(details, '{}'::jsonb) ? 'candidate_id'::text)) AND (NOT (COALESCE(details, '{}'::jsonb) ? 'receipt_code'::text)) AND (NOT (COALESCE(details, '{}'::jsonb) ? 'short_code'::text)) AND (NOT (COALESCE(details, '{}'::jsonb) ? 'batch_id'::text)) AND (NOT (COALESCE(details, '{}'::jsonb) ? 'credential'::text)) AND (NOT (COALESCE(details, '{}'::jsonb) ? 'credential_hash'::text)) AND (NOT (COALESCE(details, '{}'::jsonb) ? 'reservation_id'::text)))))
 );
 
@@ -4077,10 +4167,24 @@ CREATE TRIGGER trg_adjudication_no_update BEFORE DELETE OR UPDATE ON public.elig
 
 
 --
+-- Name: ballots trg_ballots_vote_phase; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER trg_ballots_vote_phase BEFORE INSERT OR UPDATE ON public.ballots FOR EACH ROW EXECUTE FUNCTION private.enforce_vote_phase();
+
+
+--
 -- Name: candidates trg_candidates_frozen_during_voting; Type: TRIGGER; Schema: public; Owner: postgres
 --
 
 CREATE TRIGGER trg_candidates_frozen_during_voting BEFORE INSERT OR DELETE OR UPDATE ON public.candidates FOR EACH ROW EXECUTE FUNCTION private.enforce_candidates_frozen_during_voting();
+
+
+--
+-- Name: election_settings trg_election_dates_phase; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER trg_election_dates_phase BEFORE UPDATE OF nomination_start, nomination_end, voting_start, voting_end ON public.election_settings FOR EACH ROW EXECUTE FUNCTION private.enforce_election_dates_phase();
 
 
 --
@@ -4095,6 +4199,20 @@ CREATE TRIGGER trg_nominations_immutable BEFORE DELETE OR UPDATE ON public.anony
 --
 
 CREATE TRIGGER trg_paper_ballot_layout_immutable BEFORE UPDATE OF paper_ballot_layout, current_phase ON public.election_settings FOR EACH ROW EXECUTE FUNCTION private.enforce_paper_ballot_layout_immutable();
+
+
+--
+-- Name: paper_ballots trg_paper_ballots_vote_phase; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER trg_paper_ballots_vote_phase BEFORE INSERT OR UPDATE ON public.paper_ballots FOR EACH ROW EXECUTE FUNCTION private.enforce_vote_phase();
+
+
+--
+-- Name: anonymous_paper_blanks trg_paper_blanks_vote_phase; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER trg_paper_blanks_vote_phase BEFORE INSERT OR UPDATE ON public.anonymous_paper_blanks FOR EACH ROW EXECUTE FUNCTION private.enforce_vote_phase();
 
 
 --
@@ -4615,6 +4733,13 @@ REVOKE ALL ON FUNCTION private.enforce_candidates_frozen_during_voting() FROM PU
 
 
 --
+-- Name: FUNCTION enforce_election_dates_phase(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.enforce_election_dates_phase() FROM PUBLIC;
+
+
+--
 -- Name: FUNCTION enforce_paper_ballot_layout_immutable(); Type: ACL; Schema: private; Owner: postgres
 --
 
@@ -4626,6 +4751,13 @@ REVOKE ALL ON FUNCTION private.enforce_paper_ballot_layout_immutable() FROM PUBL
 --
 
 REVOKE ALL ON FUNCTION private.enforce_token_eligibility() FROM PUBLIC;
+
+
+--
+-- Name: FUNCTION enforce_vote_phase(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.enforce_vote_phase() FROM PUBLIC;
 
 
 --
@@ -5494,7 +5626,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES 
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 4gurDRvG6kXsWsrhvQBfku4VjDxPJkoQnMd927TXM2rKDV2rVt268z1w2X5Wz89
+\unrestrict ha9RhrvhRV88f4uZnuptHK9lC33dF2JVU0Lubc2udgVjK44W2ehipfnEvxKcato
 
 
 -- ---------------------------------------------------------------------------
