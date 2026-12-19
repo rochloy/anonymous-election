@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-19
+
 ### Removed
 
 - **`POST /api/admin/tokens-provision` route + `provision_voting_entitlements` RPC (private + public) removed (pentest finding F9, Option C; migration item 52 — hosted-applied 2026-12-19).** The batch-provision RPC created VOTING entitlements with `channel_sent='NONE'` and a server-side raw hash nobody holds, after which `tokens-dispatch` refused those members ("Already has an unused VOTING token") — a provision-then-dispatch dead end that silently locked provisioned members out of digital voting (live-confirmed 2026-12-18). Digital links are issued exclusively via `tokens-dispatch`; paper entitlements are created lazily by `check_in_paper_voter`. `ensure_voting_entitlement` is retained (used by dispatch + paper check-in). The baseline `schema.sql` no longer defines the RPC; the migration is idempotent (`DROP FUNCTION IF EXISTS`).
@@ -21,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **`supabase/schema.sql` re-snapshotted at item 53** (schema-only `pg_dump` of hosted, 2026-12-19, same two mechanical edits as the item-50 baseline). Now includes items 51–53; fresh rebuilds need no follow-up migrations. Verified by building an empty local database from the file alone: the 17-check suite passes and `prove-red` goes RED→GREEN.
+- **`prove-red` is fail-closed.** Sabotage/restore run with `ON_ERROR_STOP=1 --single-transaction` behind a positive `ae_*_test` fixture check (a refusal now aborts the whole file); RED requires every expected check (S01–S17 subset) to fire by name; restore always runs. Rebuild docs now require psql (`schema.sql` contains pg_dump's `\restrict` meta-commands).
+- **Stale unit-test expectations fixed** (`photo_url`, `img-src https:` — both removed by item 51).
 - **Security suite gains S16/S17** (item-53 end state: both digital writers carry the candidate `is_active` guard; `f4_results` totals only active candidates). Read-only, hosted-safe, proven RED via new sabotage/restore entries.
 
 ## [0.18.1] - 2026-10-22
