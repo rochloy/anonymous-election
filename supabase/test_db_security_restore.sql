@@ -2,6 +2,12 @@
 --
 -- Exact undo of test_db_security_sabotage.sql. Idempotent.
 
+DO $$ BEGIN
+IF current_database() !~ '^ae_.*_test$' OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='auth') THEN
+  RAISE EXCEPTION 'REFUSING: % is not the disposable local fixture (need ae_*_test and no auth schema).', current_database();
+END IF;
+END $$;
+
 REVOKE SELECT ON public.candidates FROM anon;
 REVOKE USAGE ON SCHEMA private FROM anon;
 DROP FUNCTION IF EXISTS private.sabotage_canary();
@@ -10,3 +16,26 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
   REVOKE SELECT ON TABLES FROM anon;
 DROP SCHEMA IF EXISTS backup_sabotage CASCADE;
 ALTER TABLE public.candidates DROP COLUMN IF EXISTS photo_url;
+
+-- S16: reinstate the candidate is_active guard.
+DO $$ DECLARE f regprocedure; BEGIN
+FOREACH f IN ARRAY ARRAY['private.cast_anonymous_digital_vote(text,uuid)'::regprocedure,
+                         'private.submit_anonymous_vote(character varying,uuid)'::regprocedure] LOOP
+  IF pg_get_functiondef(f) LIKE '%/*S16-SABOTAGE*/%' THEN
+    EXECUTE replace(pg_get_functiondef(f), 'AND /*S16-SABOTAGE*/ TRUE) THEN', 'AND is_active = TRUE) THEN');
+  END IF;
+END LOOP;
+END $$;
+
+-- S17: reinstate the active-candidate filter on totalVotes.
+GRANT f4_public_reader TO postgres WITH SET OPTION;
+GRANT CREATE ON SCHEMA public TO f4_public_reader;
+DO $$ DECLARE d text := pg_get_functiondef('public.f4_results(text)'::regprocedure); BEGIN
+IF d LIKE '%/*S17-SABOTAGE*/%' THEN
+  SET LOCAL ROLE f4_public_reader;
+  EXECUTE replace(d, 'WHERE /*S17-SABOTAGE*/ true;', 'WHERE c.is_active = true;');
+END IF;
+END $$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA public FROM f4_public_reader;
+REVOKE SET OPTION FOR f4_public_reader FROM postgres;

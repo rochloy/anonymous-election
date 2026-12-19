@@ -6,6 +6,7 @@ import { apiError, validationError, notFoundError } from '@/lib/api-errors';
 import { validateLength, INPUT_LIMITS } from '@/lib/input-validation';
 import { insertAuditLog } from '@/lib/audit-log';
 import { isZonedIso } from '@/lib/datetime-local';
+import { sendEmail } from '@/lib/email';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -255,7 +256,7 @@ export async function POST(req: Request) {
       if (adminEmail && resend) {
         const confirmUrl = `${process.env.APP_BASE_URL || 'http://localhost:3000'}/admin/phase/confirm?token=${confirmationToken}&phase=${phase}`;
         
-        await resend.emails.send({
+        const result = await sendEmail(resend, {
           from: process.env.FROM_EMAIL || 'Elections <elections@example.com>',
           to: adminEmail,
           subject: `Confirm Election Phase Change: ${currentPhase} → ${phase}`,
@@ -277,6 +278,10 @@ ${confirmUrl}
 
 If you did not request this, please ignore this email.`,
         });
+        if (!result.ok) {
+          await supabaseServer.from('phase_change_tokens').delete().eq('token_hash', tokenHash);
+          return NextResponse.json({ error: 'Confirmation email could not be sent' }, { status: 502 });
+        }
       }
 
       return NextResponse.json({ 
@@ -532,7 +537,7 @@ If you did not request this, please ignore this email.`,
       if (adminEmail && resend) {
         const confirmUrl = `${process.env.APP_BASE_URL || 'http://localhost:3000'}/admin/phase/confirm?token=${confirmationToken}&phase=SETUP`;
         
-        await resend.emails.send({
+        const result = await sendEmail(resend, {
           from: process.env.FROM_EMAIL || 'Elections <elections@example.com>',
           to: adminEmail,
           subject: `Confirm Election Reset: ${currentPhase} → SETUP`,
@@ -554,6 +559,10 @@ ${confirmUrl}
 
 If you did not request this, please ignore this email.`,
         });
+        if (!result.ok) {
+          await supabaseServer.from('phase_change_tokens').delete().eq('token_hash', tokenHash);
+          return NextResponse.json({ error: 'Confirmation email could not be sent' }, { status: 502 });
+        }
       }
 
       return NextResponse.json({ 

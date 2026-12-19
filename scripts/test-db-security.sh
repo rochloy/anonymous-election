@@ -29,6 +29,14 @@ psql_local() {
     -v ON_ERROR_STOP=0 -P pager=off -f - < "$1" 2>&1
 }
 
+# Mutation files (sabotage/restore) fail fast in one transaction: any error,
+# including the fixture guard below, aborts the whole file with no partial
+# effect. Only the read-only suite tolerates errors (to collect every check).
+psql_mutate() {
+  docker exec -i "$CONTAINER" psql -X -U postgres -d "$DATABASE" \
+    -v ON_ERROR_STOP=1 --single-transaction -P pager=off -f - < "$1" 2>&1
+}
+
 psql_hosted() {
   if [ -z "${SUPABASE_DB_URL:-}" ]; then
     if [ -f /tmp/opencode/.sbdburl ]; then
@@ -78,21 +86,36 @@ case "$MODE" in
     ;;
   prove-red)
     [ "$CONTAINER" ] && docker exec "$CONTAINER" true 2>/dev/null || { echo "prove-red requires the local container $CONTAINER"; exit 1; }
+    case "$DATABASE" in ae_*_test) ;; *) echo "prove-red refuses database '$DATABASE' (must match ae_*_test)"; exit 1;; esac
     echo "########## 1/4 apply sabotage ##########"
-    psql_local "$SABOTAGE" | grep -vE '^\s*$'
+    psql_mutate "$SABOTAGE" | grep -vE '^\s*$'
+    [ "${PIPESTATUS[0]}" -eq 0 ] || { echo ">>> sabotage did not apply cleanly — aborting (nothing was changed)"; exit 1; }
     echo
     echo "########## 2/4 run suite — MUST FAIL ##########"
-    if run_suite local; then
+    RED_OUT="$(run_suite local)"; RED_RC=$?
+    echo "$RED_OUT"
+    RED_OK=1
+    if [ $RED_RC -eq 0 ]; then
       echo ">>> PROVE-RED FAILED: the suite passed against a sabotaged database (structurally incapable of failing)."
-      exit 1
+      RED_OK=0
     fi
-    echo ">>> RED CONFIRMED (suite failed against known-bad state)"
+    MISSING=""
+    for ID in S01 S02 S03 S04 S06 S08 S13 S15 S16 S17; do
+      echo "$RED_OUT" | grep -q "DB-SECURITY-FAIL $ID:" || MISSING="$MISSING $ID"
+    done
+    if [ -n "$MISSING" ]; then
+      echo ">>> PROVE-RED FAILED: expected check(s) did not fire:$MISSING"
+      RED_OK=0
+    fi
+    [ $RED_OK -eq 1 ] && echo ">>> RED CONFIRMED (every expected check fired against known-bad state)"
     echo
     echo "########## 3/4 restore ##########"
-    psql_local "$RESTORE" | grep -vE '^\s*$'
+    psql_mutate "$RESTORE" | grep -vE '^\s*$'
+    [ "${PIPESTATUS[0]}" -eq 0 ] || { echo ">>> restore FAILED — fixture left sabotaged; rebuild it"; exit 1; }
     echo
     echo "########## 4/4 run suite — MUST PASS ##########"
-    run_suite local
+    run_suite local || exit 1
+    [ $RED_OK -eq 1 ] || { echo ">>> fixture restored, but the RED phase was incomplete — FAILURE"; exit 1; }
     ;;
   *)
     echo "usage: $0 [local|hosted|prove-red]" >&2

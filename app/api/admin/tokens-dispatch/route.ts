@@ -6,6 +6,7 @@ import crypto from 'crypto';
 import { validateLength, INPUT_LIMITS } from '@/lib/input-validation';
 import { insertAuditLog } from '@/lib/audit-log';
 import { logError } from '@/lib/safe-log';
+import { sendEmail } from '@/lib/email';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -210,45 +211,45 @@ export async function POST(req: Request) {
           : '24 hours';
 
       if (!isDryRun) {
-        try {
-          await resend.emails.send({
-            from: process.env.FROM_EMAIL || 'Elections <elections@example.com>',
-            to: member.email,
-            subject: tokenType === 'VOTING' ? 'Official Ballot: Committee Head Election' : 'Nomination Token',
-            html: `
-              <p>Hello ${member.full_name},</p>
-              <p>${tokenType === 'VOTING' 
-                ? 'Click the link below to vote anonymously:' 
-                : 'Click the link below to submit your nomination:'}</p>
-              <p><a href="${magicLink}">${magicLink}</a></p>
-              <p>This link is unique to you and can only be used once.</p>
-              <p><strong>This link expires in ${expiryText}.</strong></p>
-            `,
-            text: `Hello ${member.full_name},
+        const result = await sendEmail(resend, {
+          from: process.env.FROM_EMAIL || 'Elections <elections@example.com>',
+          to: member.email,
+          subject: tokenType === 'VOTING' ? 'Official Ballot: Committee Head Election' : 'Nomination Token',
+          html: `
+            <p>Hello ${member.full_name},</p>
+            <p>${tokenType === 'VOTING'
+              ? 'Click the link below to vote anonymously:'
+              : 'Click the link below to submit your nomination:'}</p>
+            <p><a href="${magicLink}">${magicLink}</a></p>
+            <p>This link is unique to you and can only be used once.</p>
+            <p><strong>This link expires in ${expiryText}.</strong></p>
+          `,
+          text: `Hello ${member.full_name},
 
-${tokenType === 'VOTING' 
-  ? 'Click the link below to vote anonymously:' 
+${tokenType === 'VOTING'
+  ? 'Click the link below to vote anonymously:'
   : 'Click the link below to submit your nomination:'}
 
 ${magicLink}
 
 This link is unique to you and can only be used once.
 This link expires in ${expiryText}.`,
-          });
+        });
+        if (result.ok) {
           sentCount++;
-        } catch (emailError) {
+        } else {
+          // Void the token we just created so a failed send never leaves a
+          // live, undelivered credential (the old catch-only path missed
+          // Resend's resolved {error}).
           if (tokenType === 'VOTING' && createdVotingTokenId) {
             await supabaseServer
               .from('tokens')
-              .update({
-                voided_at: new Date().toISOString(),
-                void_reason: 'Dispatch email failed',
-              })
+              .update({ voided_at: new Date().toISOString(), void_reason: 'Dispatch email failed' })
               .eq('id', createdVotingTokenId)
               .is('voided_at', null);
           }
           failedCount++;
-          errors.push(`${member.full_name} (${member.member_code}): Email send failed - ${emailError instanceof Error ? emailError.message : 'Unknown error'}`);
+          errors.push(`${member.full_name} (${member.member_code}): Email send failed - ${result.error}`);
         }
       } else {
         sentCount++;
