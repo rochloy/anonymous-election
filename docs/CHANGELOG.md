@@ -7,12 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Live-DB note (0.2.3):** the `REVOKE EXECUTE ON FUNCTION private.submit_paper_vote(VARCHAR, UUID) FROM PUBLIC, anon, authenticated;` statement was applied directly to the running Supabase database (the lockdown migration had already been run pre-patch); re-running the migration file is idempotent.
 
-## [Unreleased]
+## [0.23.0] - 2026-12-19
 
 ### Security
 
-- **Nomination adjudication refuses inactive members and candidates (pentest F8; migration item 57).** A PROMOTE whose nominee is an inactive member and a MERGE into an inactive candidate now fail with "Nominee member not found or inactive." / "Candidate not found or inactive." instead of creating a live candidate from an inactive member or attaching nominations to an archived candidate. Verified on the local fixture (reject-inactive, accept-active for both decisions; pre-migration function accepted the inactive member). Hosted apply pending the v0.23.0 release gate.
-- **Audit chain and rate limiter are race-safe (pentest F6; migration item 58).** `insert_audit_log` now takes a transaction-scoped advisory lock on the chain before reading the previous hash and stamps `created_at` with `clock_timestamp()` after the lock, so concurrent writers form one chain in creation order (measured: 40 concurrent inserts → 1 chain, 0 forks; the previous function forked into 7). `check_rate_limit` serializes per identifier around its DELETE/COUNT/INSERT (measured: 40 concurrent calls at max 5 → exactly 5 allowed in 3/3 rounds; the previous function allowed 6). Hosted apply pending the v0.23.0 release gate.
+- **Nomination adjudication refuses inactive members and candidates (pentest F8; migration item 57).** A PROMOTE whose nominee is an inactive member and a MERGE into an inactive candidate now fail with "Nominee member not found or inactive." / "Candidate not found or inactive." instead of creating a live candidate from an inactive member or attaching nominations to an archived candidate. Verified on the local fixture (reject-inactive, accept-active for both decisions; pre-migration function accepted the inactive member). Hosted-applied 2026-12-19; included in the item-58 baseline re-snapshot.
+- **Audit chain and rate limiter are race-safe (pentest F6; migration item 58).** `insert_audit_log` now takes a transaction-scoped advisory lock on the chain before reading the previous hash and stamps `created_at` with `clock_timestamp()` after the lock, so concurrent writers form one chain in creation order (measured: 40 concurrent inserts → 1 chain, 0 forks; the previous function forked into 7). `check_rate_limit` serializes per identifier around its DELETE/COUNT/INSERT (measured: 40 concurrent calls at max 5 → exactly 5 allowed in 3/3 rounds; the previous function allowed 6). Hosted-applied 2026-12-19; included in the item-58 baseline re-snapshot.
 - **Member creation and CSV import fail closed on eligibility (pentest F8).** `POST /api/admin/members-manage` reads age settings before creating the member (a settings-read failure returns 500 and creates nothing) and, if the eligibility update fails, marks the new member `UNDETERMINED` / ineligible and returns 500 instead of leaving the ELIGIBLE default. `POST /api/admin/members-import` fails closed (500, no rows imported) on a settings-read error.
 - **CSV member import no longer corrupts values (pentest F8).** Both `members-import` and `scripts/import-members.js` now undo only the export-side formula guard (a leading `'` directly before `= + - @ TAB CR`) instead of prefixing cells — a round-tripped export imports back unchanged and legitimate values are stored as entered; the export stays guarded.
 - **Malformed input returns 400 instead of 500 (pentest F8).** `POST /api/vote/cast` rejects malformed or non-object JSON with 400; `POST /api/auth/verify-token` rejects malformed JSON, non-string tokens and tokens that are not 64 hex characters before hashing or any lookup.
@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `hardening-leftovers.test.ts` (32 tests): eligibility fail-closed paths, CSV import value fidelity, malformed-input 400s, and proxy public-limit bucket routing/deny/fail-open behavior.
+
+### Changed
+
+- `supabase/schema.sql` re-snapshotted at migration item 58 (2026-12-19). Verified by an empty-database build, the 23-check suite, the 72-cell phase matrix and `prove-red`.
 
 ## [0.22.0] - 2026-12-19
 

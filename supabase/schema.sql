@@ -1,9 +1,9 @@
 -- supabase/schema.sql — Stage 2 consolidated baseline
 --
 -- Point-in-time snapshot of the live database's APPLICATION schemas
--- (public, private, governance) at canonical migration item 56, generated
+-- (public, private, governance) at canonical migration item 58, generated
 -- 2026-12-19 via schema-only pg_dump (re-snapshot of the item-50 baseline
--- first generated 2026-10-08; items 51-56 are now included). The day-one file
+-- first generated 2026-10-08; items 51-58 are now included). The day-one file
 -- this lineage replaced was mechanically disarmed by F15.
 --
 -- How to rebuild a fresh Supabase project:
@@ -17,11 +17,11 @@
 --      the f4_public_reader role. Supabase stock roles (anon, authenticated,
 --      service_role, supabase_admin) are assumed to exist.
 --   2. Apply any migrations numbered ABOVE the snapshot item (none yet at
---      item 56; check docs/TECHNICAL_GUIDE.md "Database Migrations" for the
+--      item 58; check docs/TECHNICAL_GUIDE.md "Database Migrations" for the
 --      canonical run order).
 --   3. Optionally seed test data (supabase/seed.sql) or import real members.
 --   4. Verify: npm run test:db-security (or scripts/test-db-security.sh
---      hosted) — the standing 21-check suite is this baseline's acceptance
+--      hosted) — the standing 23-check suite is this baseline's acceptance
 --      test.
 --
 -- Deliberately stripped from the raw dump: the 12 platform-owned
@@ -62,14 +62,14 @@ GRANT CREATE ON SCHEMA public TO f4_public_reader;
 GRANT f4_public_reader TO postgres WITH SET OPTION;
 
 -- ---------------------------------------------------------------------------
--- Verbatim pg_dump body (application schemas, snapshot at item 56).
+-- Verbatim pg_dump body (application schemas, snapshot at item 58).
 -- ---------------------------------------------------------------------------
 
 --
 -- PostgreSQL database dump
 --
 
-\restrict ha9RhrvhRV88f4uZnuptHK9lC33dF2JVU0Lubc2udgVjK44W2ehipfnEvxKcato
+\restrict eZ0ZCqddmTvUllitmueP2SjPfGCHNcSlcIvQvzMjntOkt2ECb7hKa6H4hwcKkLs
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -326,9 +326,10 @@ BEGIN
 
   IF p_decision = 'PROMOTE' THEN
     IF p_nominee_member_id IS NOT NULL THEN
-      SELECT full_name INTO v_name FROM members WHERE id = p_nominee_member_id;
+      SELECT full_name INTO v_name FROM members
+      WHERE id = p_nominee_member_id AND is_active = TRUE;
       IF v_name IS NULL THEN
-        RETURN QUERY SELECT FALSE, 'Nominee member not found.'::TEXT, NULL::UUID; RETURN;
+        RETURN QUERY SELECT FALSE, 'Nominee member not found or inactive.'::TEXT, NULL::UUID; RETURN;
       END IF;
     ELSE
       v_name := trim(coalesce(p_nominee_name, ''));
@@ -344,6 +345,12 @@ BEGIN
   ELSIF p_decision = 'MERGE' THEN
     IF p_candidate_id IS NULL THEN
       RETURN QUERY SELECT FALSE, 'candidateId is required for merge.'::TEXT, NULL::UUID; RETURN;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM candidates
+      WHERE id = p_candidate_id AND is_active = TRUE
+    ) THEN
+      RETURN QUERY SELECT FALSE, 'Candidate not found or inactive.'::TEXT, NULL::UUID; RETURN;
     END IF;
     v_candidate_id := p_candidate_id;
   END IF;
@@ -2432,6 +2439,10 @@ DECLARE
     v_count INT;
     v_allowed BOOLEAN;
 BEGIN
+    -- Serialize check-then-act for this identifier only; other identifiers
+    -- (other IPs / buckets) proceed in parallel.
+    PERFORM pg_advisory_xact_lock(hashtextextended('rate_limit:' || p_identifier, 0));
+
     -- Clean up old entries
     DELETE FROM rate_limit_hits
     WHERE identifier = p_identifier
@@ -2838,14 +2849,23 @@ CREATE FUNCTION public.insert_audit_log(p_action text, p_admin_id uuid DEFAULT N
     AS $$
 DECLARE
     v_previous_hash CHAR(64);
-    v_created_at TIMESTAMPTZ := now();
+    v_created_at TIMESTAMPTZ;
     v_record_hash CHAR(64);
 BEGIN
-    -- Get the previous record's hash
+    -- Serialize chain appends for the rest of this transaction: the prev-hash
+    -- read, hash computation and insert must be one atomic step or concurrent
+    -- writers fork the chain.
+    PERFORM pg_advisory_xact_lock(hashtextextended('vote_audit_log_chain', 0));
+
+    -- Get the previous record's hash (tip = latest created_at; advisory lock
+    -- now guarantees creation order == chain order).
     SELECT record_hash INTO v_previous_hash
     FROM vote_audit_log
     ORDER BY created_at DESC
     LIMIT 1;
+
+    -- Timestamp taken after the lock, so it is >= the predecessor's.
+    v_created_at := clock_timestamp();
 
     -- Compute this record's hash
     v_record_hash := compute_audit_log_hash(p_action, p_admin_id, p_member_id, p_details, v_previous_hash, v_created_at);
@@ -5626,8 +5646,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES 
 -- PostgreSQL database dump complete
 --
 
-\unrestrict ha9RhrvhRV88f4uZnuptHK9lC33dF2JVU0Lubc2udgVjK44W2ehipfnEvxKcato
-
+\unrestrict eZ0ZCqddmTvUllitmueP2SjPfGCHNcSlcIvQvzMjntOkt2ECb7hKa6H4hwcKkLs
 
 -- ---------------------------------------------------------------------------
 -- Epilogue: restore least-privilege posture (matches the live database —

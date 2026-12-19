@@ -206,7 +206,7 @@ described at item 46 is **not** that general-purpose recipe. For changes to the 
 hosted database, apply only the new terminal migration after the already-applied items,
 subject to its own approval and verification gates.
 
-1. `supabase/schema.sql` — **Consolidated baseline (2026-10-08; re-snapshot at item 56 on 2026-12-19): supersedes historical items 2–56 for fresh rebuilds.** A verified point-in-time snapshot of the live application schemas at item 56, self-contained (creates the `extensions` schema, the `uuid-ossp`/`pg_trgm`/`pgcrypto` extensions, and the `f4_public_reader` role). Items 2–47 below are the historical application-order record — they are all already included in the baseline; do NOT replay them onto a baseline-built database. Accepted by the standing security-invariant suite (`npm run test:db-security`) plus a full paper-vote happy-path probe against a baseline-built local database.
+1. `supabase/schema.sql` — **Consolidated baseline (2026-10-08; re-snapshot at item 58 on 2026-12-19): supersedes historical items 2–58 for fresh rebuilds.** A verified point-in-time snapshot of the live application schemas at item 58, self-contained (creates the `extensions` schema, the `uuid-ossp`/`pg_trgm`/`pgcrypto` extensions, and the `f4_public_reader` role). Items 2–47 below are the historical application-order record — they are all already included in the baseline; do NOT replay them onto a baseline-built database. Accepted by the standing security-invariant suite (`npm run test:db-security`) plus a full paper-vote happy-path probe against a baseline-built local database.
 2. `supabase/migration_paper_ballots.sql`
 3. `supabase/migration_fix_paper_rpcs.sql`
 4. `supabase/migration_public_wrappers.sql`
@@ -289,9 +289,9 @@ subject to its own approval and verification gates.
 
 56. `supabase/migration_audit_log_no_personal_data.sql` — **Audit log rejects personal data (pentest F7, v0.22.0).** Adds validated CHECK `vote_audit_log_no_personal_data_chk`: `details` may not contain keys `full_name`, `member_name`, `member_code`, `email`, `phone`, `participation_date`. Existing rows are not rewritten (append-only hash chain); the VALID add requires no violating rows (hosted had 0 audit rows at the time). Pinned by S21. App side: audit details carry IDs only at `app/api/admin/{candidates,members-manage,paper-check-in}`; failures are logged via `logError`. **Hosted-applied 2026-12-19**; included in the item-56 baseline re-snapshot.
 
-57. `supabase/migration_adjudicate_active_guard.sql` — **Nomination adjudication refuses inactive members/candidates (pentest F8, v0.23.0).** Replaces `private.adjudicate_nomination`: PROMOTE with a member nominee requires the member to exist AND `is_active` ("Nominee member not found or inactive."); MERGE requires `p_candidate_id` to exist AND `is_active` ("Candidate not found or inactive."). Signature, defaults, `SECURITY DEFINER`, `search_path` and ACLs are unchanged. Pinned by S22 (with a sabotage/restore RED proof); local behavioral probe verified reject-inactive and accept-active on both decisions. Applied to the local fixture 2026-12-19; **hosted apply pending** (v0.23.0 release gate, before the item-58 baseline re-snapshot).
+57. `supabase/migration_adjudicate_active_guard.sql` — **Nomination adjudication refuses inactive members/candidates (pentest F8, v0.23.0).** Replaces `private.adjudicate_nomination`: PROMOTE with a member nominee requires the member to exist AND `is_active` ("Nominee member not found or inactive."); MERGE requires `p_candidate_id` to exist AND `is_active` ("Candidate not found or inactive."). Signature, defaults, `SECURITY DEFINER`, `search_path` and ACLs are unchanged. Pinned by S22 (with a sabotage/restore RED proof); local behavioral probe verified reject-inactive and accept-active on both decisions. **Hosted-applied 2026-12-19**; included in the item-58 baseline re-snapshot.
 
-58. `supabase/migration_serialize_audit_and_rate_limit.sql` — **Audit chain and rate limiter are race-safe (pentest F6, v0.23.0).** `public.insert_audit_log` takes `pg_advisory_xact_lock(hashtextextended('vote_audit_log_chain', 0))` before the previous-hash read and sets `created_at` via `clock_timestamp()` after the lock (creation order == chain order; `vote_audit_log.id` is a random UUID and cannot order the tip). `public.check_rate_limit` takes `pg_advisory_xact_lock(hashtextextended('rate_limit:' || p_identifier, 0))` around DELETE/COUNT/INSERT so a concurrent burst cannot exceed the ceiling. Signatures, defaults, owner and grants are unchanged. Pinned by S23 (with a sabotage/restore RED proof). Local concurrency measurements: 40 concurrent `insert_audit_log` calls → 1 chain, 0 forks (pre-migration function: 7 forks / 7 roots); 40 concurrent `check_rate_limit(max 5)` calls → exactly 5 allowed in 3/3 rounds (pre-migration function: 6 allowed). Applied to the local fixture 2026-12-19; **hosted apply pending** (v0.23.0 release gate, before the item-58 baseline re-snapshot).
+58. `supabase/migration_serialize_audit_and_rate_limit.sql` — **Audit chain and rate limiter are race-safe (pentest F6, v0.23.0).** `public.insert_audit_log` takes `pg_advisory_xact_lock(hashtextextended('vote_audit_log_chain', 0))` before the previous-hash read and sets `created_at` via `clock_timestamp()` after the lock (creation order == chain order; `vote_audit_log.id` is a random UUID and cannot order the tip). `public.check_rate_limit` takes `pg_advisory_xact_lock(hashtextextended('rate_limit:' || p_identifier, 0))` around DELETE/COUNT/INSERT so a concurrent burst cannot exceed the ceiling. Signatures, defaults, owner and grants are unchanged. Pinned by S23 (with a sabotage/restore RED proof). Local concurrency measurements: 40 concurrent `insert_audit_log` calls → 1 chain, 0 forks (pre-migration function: 7 forks / 7 roots); 40 concurrent `check_rate_limit(max 5)` calls → exactly 5 allowed in 3/3 rounds (pre-migration function: 6 allowed). **Hosted-applied 2026-12-19**; included in the item-58 baseline re-snapshot.
    > Local harness note: the standalone local `/tmp` SQL driver/parser currently pins canonical item 45. If replay is attempted after adding canonical item 46+ to docs, update that local driver manifest first (do not assume auto-discovery).
 
 **EXCLUDED (do NOT run — superseded / rollback / obsolete):**
@@ -389,7 +389,7 @@ fixture**, not a provisioning tool: one run resets the database to a single know
 (every run wipes first).
 
 > **✅ Fresh-rebuild path restored (2026-10-08).** `supabase/schema.sql` is now the
-> consolidated baseline (snapshot at item 56, re-taken 2026-12-19). The procedure below is executable again.
+> consolidated baseline (snapshot at item 58, re-taken 2026-12-19). The procedure below is executable again.
 
 Procedure:
 
@@ -399,15 +399,17 @@ Procedure:
    meta-commands, and single-transaction guarantees a failed run leaves nothing behind. It is self-contained: it creates the `extensions` schema,
    the required extensions (`uuid-ossp`, `pg_trgm`, `pgcrypto`), and the `f4_public_reader`
    role, then builds all application schemas verbatim. Do NOT also replay the historical
-   migration list — the baseline already includes items 1–56.
-2. Apply any migrations numbered **above item 56** (see the canonical run order above;
+   migration list — the baseline already includes items 1–58.
+2. Apply any migrations numbered **above item 58** (see the canonical run order above;
    none yet).
 3. Optionally run `supabase/seed.sql` **last**. It wipes all election-scoped tables, then
    loads the fixture and sets phase = `VOTING`.
 4. Verify with `npm run test:db-security` (or `scripts/test-db-security.sh hosted`) — the
-   standing 21-check suite is the baseline's acceptance test. On 2026-10-08 it passed
+   standing 23-check suite is the baseline's acceptance test. On 2026-10-08 it passed
    against a baseline-built local database together with a full paper-vote happy-path
-   probe (cast → PB- receipt verify → ballot-ID verify → short-code generation).
+   probe (cast → PB- receipt verify → ballot-ID verify → short-code generation); the
+   item-58 re-snapshot passed the same suite (plus `prove-red` and the 72-cell phase
+   matrix) against a fresh empty-database build on 2026-12-19.
 
 For a **go-live** run you deviate from step 3: keep the wipe but **skip `seed.sql`'s inserts**
 and set phase = `SETUP`, then import real members (see "Option B" below). As written, `seed.sql`
