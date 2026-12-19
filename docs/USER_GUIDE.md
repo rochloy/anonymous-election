@@ -67,6 +67,7 @@ Anonymous Election System is a secure, anonymous digital voting platform with pa
 - **Edit**: Click Edit on any candidate
 - **Toggle Active**: Show/hide from voters
 - **Delete**: Remove candidate (only if no votes cast)
+- **Locked once voting opens**: from VOTING onward (VOTING, VOTING_CLOSED, COMPLETED) the candidate list cannot be changed at all — no add, edit, activate/deactivate or delete. Finalize the list before opening voting. If a candidate withdraws during voting, they stay on the ballot and their votes are counted; what happens if they win is for your election rules to decide.
 
 ### Tab 6: Members Management
 - **Add Member**: Fill in Name (**required**); Email, Phone, and Member Code are optional. If you leave Member Code blank the system generates one automatically. A duplicate Member Code, Email, or Phone is rejected with a "member already exists" message. New members are added as active.

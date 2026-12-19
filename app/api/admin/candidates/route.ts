@@ -2,7 +2,33 @@ import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
 import { requireAdmin, requireAdminWithCsrf, getAdminSession } from '../auth';
 import { validateFields, validateEmail, validateLength, INPUT_LIMITS } from '@/lib/input-validation';
-import { insertAuditLog } from '@/lib/audit-log';export async function GET() {
+import { insertAuditLog } from '@/lib/audit-log';
+
+// The candidate list is frozen once voting opens (item 54 enforces this in the
+// database too; this check gives admins a clear 409 instead of a raw error).
+const EDITABLE_PHASES = ['SETUP', 'NOMINATION', 'NOMINATION_CLOSED'];
+const FROZEN_MESSAGE = 'Candidates cannot be added, edited, activated/deactivated or deleted once voting has opened.';
+
+async function candidatesFrozen(): Promise<NextResponse | null> {
+  const { data, error } = await supabaseServer
+    .from('election_settings')
+    .select('current_phase')
+    .eq('id', 1)
+    .single();
+  if (error) {
+    return NextResponse.json({ error: 'Could not read election phase' }, { status: 500 });
+  }
+  if (!EDITABLE_PHASES.includes(data?.current_phase)) {
+    return NextResponse.json({ error: FROZEN_MESSAGE }, { status: 409 });
+  }
+  return null;
+}
+
+// 23514 = check_violation, raised by the item-54 freeze trigger if the phase
+// changed between candidatesFrozen() and the write.
+function isFrozenError(error: { code?: string } | null): boolean {
+  return error?.code === '23514';
+}export async function GET() {
   const authFail = await requireAdmin();
   if (authFail) return authFail;
 
@@ -30,6 +56,9 @@ export async function POST(req: Request) {
   const adminSession = await getAdminSession();
 
   try {
+    const frozen = await candidatesFrozen();
+    if (frozen) return frozen;
+
     const { full_name, statement, is_active } = await req.json();
 
     // Validate input lengths
@@ -52,6 +81,9 @@ export async function POST(req: Request) {
       .single();
 
     if (error) {
+      if (isFrozenError(error)) {
+        return NextResponse.json({ error: FROZEN_MESSAGE }, { status: 409 });
+      }
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
@@ -76,6 +108,9 @@ export async function PATCH(req: Request) {
   const adminSession = await getAdminSession();
 
   try {
+    const frozen = await candidatesFrozen();
+    if (frozen) return frozen;
+
     const { id, full_name, statement, is_active } = await req.json();
 
     if (!id) {
@@ -108,6 +143,9 @@ export async function PATCH(req: Request) {
       .single();
 
     if (error) {
+      if (isFrozenError(error)) {
+        return NextResponse.json({ error: FROZEN_MESSAGE }, { status: 409 });
+      }
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
@@ -132,6 +170,9 @@ export async function DELETE(req: Request) {
   const adminSession = await getAdminSession();
 
   try {
+    const frozen = await candidatesFrozen();
+    if (frozen) return frozen;
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
 
@@ -163,6 +204,9 @@ export async function DELETE(req: Request) {
       .eq('id', id);
 
     if (error) {
+      if (isFrozenError(error)) {
+        return NextResponse.json({ error: FROZEN_MESSAGE }, { status: 409 });
+      }
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 

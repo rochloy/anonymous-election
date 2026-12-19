@@ -15,6 +15,7 @@ export default defineConfig({
       'wipe-completeness-regression.test.ts',
       'email-send.test.ts',
       'phase-email-failure.test.ts',
+      'candidates-freeze.test.ts',
     ],
     clearMocks: true,
   },

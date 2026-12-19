@@ -39,6 +39,8 @@
 --       candidates (F3)
 --   S17 item-53 end state: f4_results totalVotes counts only active-
 --       candidate ballots, reconciling with the published list (F3)
+--   S18 item-54 end state: the candidate list is frozen from VOTING onward
+--       (enabled row trigger on public.candidates)
 
 \echo '=== db-security suite: start ==='
 
@@ -265,6 +267,20 @@ DO $$ BEGIN
 IF pg_get_functiondef('public.f4_results(text)'::regprocedure)
      !~ 'INTO v_total_votes\s+FROM public\.ballots AS b\s+JOIN public\.candidates AS c ON c\.id = b\.candidate_id\s+WHERE c\.is_active = true;' THEN
   RAISE EXCEPTION 'DB-SECURITY-FAIL S17: f4_results totalVotes does not reconcile with the active-candidate list.';
+END IF;
+END $$;
+
+\echo '--- S18: candidate list frozen once voting opens (item 54) ---'
+DO $$ BEGIN
+IF NOT EXISTS (
+  SELECT 1 FROM pg_trigger t
+   WHERE t.tgrelid = 'public.candidates'::regclass
+     AND t.tgname = 'trg_candidates_frozen_during_voting'
+     AND t.tgenabled = 'O'
+     AND (t.tgtype & 28) = 28  -- INSERT(4) + DELETE(8) + UPDATE(16)
+     AND pg_get_functiondef(t.tgfoid) ~ $r$IN \('VOTING', 'VOTING_CLOSED', 'COMPLETED'\)$r$
+) THEN
+  RAISE EXCEPTION 'DB-SECURITY-FAIL S18: candidates freeze trigger missing, disabled, or incomplete.';
 END IF;
 END $$;
 

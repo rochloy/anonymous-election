@@ -1,6 +1,6 @@
 -- test_db_security_sabotage.sql
 --
--- DELIBERATELY breaks nine security invariants to prove the suite can fail
+-- DELIBERATELY breaks ten security invariants to prove the suite can fail
 -- (the test-a-guard-against-known-bad-input rule). Used only by
 -- `scripts/test-db-security.sh prove-red` against the DISPOSABLE LOCAL
 -- FIXTURE. Refuses to run if the database looks Supabase-provisioned.
@@ -15,6 +15,7 @@
 --   candidates.photo_url column re-added                          [S15]
 --   is_active guard stripped from both digital vote writers      [S16]
 --   f4_results totalVotes counts ballots for inactive candidates [S17]
+--   candidates freeze trigger disabled                          [S18]
 --
 -- Undo with test_db_security_restore.sql.
 
@@ -64,3 +65,6 @@ END $$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM f4_public_reader;
 REVOKE SET OPTION FOR f4_public_reader FROM postgres;
+
+-- S18: disable the candidate-list freeze.
+ALTER TABLE public.candidates DISABLE TRIGGER trg_candidates_frozen_during_voting;
