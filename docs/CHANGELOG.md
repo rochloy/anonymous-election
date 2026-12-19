@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-19
+
+### Security
+
+- **Votes and paper ballots are phase-gated in the database (pentest F8 + F4; migration item 55).** Digital votes only in VOTING; recording, correcting, voiding or spoiling paper ballots only in VOTING or VOTING_CLOSED (nothing once results are published); paper check-in and issuing only in VOTING; printing new paper ballots from SETUP until VOTING (reprints during voting allowed, no new blanks after polls close). The gate reads the phase with a lock, so a vote racing the close of voting is refused (F4, proven with a two-session race test). Admin paper routes return clear 409s.
+- **Election dates are phase-gated (F8).** All dates editable up to NOMINATION_CLOSED; during VOTING only the voting end date, and only to a later time; nothing after voting closes. Enforced in the database and by `update_dates` (which compares with stored values, so dashboard saves that resend unchanged dates still work).
+- **A phase-change confirmation link can only be used once (F8).** Concurrent clicks no longer both succeed; an unreachable duplicate handler was removed.
+- **Hardening (review follow-ups):** `f4_results` is `STABLE` (one snapshot for totals and list); the digital vote writers pin `pg_temp` last in `search_path`.
+- **Security suite gains S19/S20**; new local behavioral matrix `supabase/test_phase_gates_local.sql` (72 phase × operation cells).
+
 ## [0.20.0] - 2026-12-19
 
 ### Changed

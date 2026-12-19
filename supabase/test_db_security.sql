@@ -41,6 +41,9 @@
 --       candidate ballots, reconciling with the published list (F3)
 --   S18 item-54 end state: the candidate list is frozen from VOTING onward
 --       (enabled row trigger on public.candidates)
+--   S19 item-55 end state: ballots / paper blanks / paper ballots writes are
+--       phase-gated by enabled triggers (closes the F4 phase-close race)
+--   S20 item-55 end state: election dates are phase-gated by an enabled trigger
 
 \echo '=== db-security suite: start ==='
 
@@ -281,6 +284,33 @@ IF NOT EXISTS (
      AND pg_get_functiondef(t.tgfoid) ~ $r$IN \('VOTING', 'VOTING_CLOSED', 'COMPLETED'\)$r$
 ) THEN
   RAISE EXCEPTION 'DB-SECURITY-FAIL S18: candidates freeze trigger missing, disabled, or incomplete.';
+END IF;
+END $$;
+
+\echo '--- S19: vote and paper writes are phase-gated (item 55) ---'
+DO $$ DECLARE v_missing text; BEGIN
+SELECT string_agg(x.tbl, ', ') INTO v_missing
+  FROM (VALUES ('ballots', 'trg_ballots_vote_phase'),
+               ('anonymous_paper_blanks', 'trg_paper_blanks_vote_phase'),
+               ('paper_ballots', 'trg_paper_ballots_vote_phase')) AS x(tbl, tg)
+ WHERE NOT EXISTS (SELECT 1 FROM pg_trigger t
+                    WHERE t.tgrelid = ('public.' || x.tbl)::regclass AND t.tgname = x.tg
+                      AND t.tgenabled = 'O' AND (t.tgtype & 20) = 20  -- INSERT + UPDATE
+                      AND t.tgfoid = 'private.enforce_vote_phase()'::regprocedure);
+IF v_missing IS NOT NULL
+   OR pg_get_functiondef('private.enforce_vote_phase()'::regprocedure) !~ $r$NEW\.channel = 'DIGITAL' THEN\s+v_allowed := ARRAY\['VOTING'\]$r$
+   OR pg_get_functiondef('private.enforce_vote_phase()'::regprocedure) !~ 'FOR SHARE' THEN
+  RAISE EXCEPTION 'DB-SECURITY-FAIL S19: vote/paper phase gate missing, disabled or weakened (%).', COALESCE(v_missing, 'function body');
+END IF;
+END $$;
+
+\echo '--- S20: election dates are phase-gated (item 55) ---'
+DO $$ BEGIN
+IF NOT EXISTS (SELECT 1 FROM pg_trigger t
+                WHERE t.tgrelid = 'public.election_settings'::regclass
+                  AND t.tgname = 'trg_election_dates_phase' AND t.tgenabled = 'O'
+                  AND t.tgfoid = 'private.enforce_election_dates_phase()'::regprocedure) THEN
+  RAISE EXCEPTION 'DB-SECURITY-FAIL S20: election date phase gate missing or disabled.';
 END IF;
 END $$;
 

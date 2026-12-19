@@ -16,6 +16,10 @@ export async function POST(req: Request) {
       p_reason: reason || undefined,
     });
 
+    if (error?.code === '23514') {
+      return NextResponse.json({ error: 'Voiding unused paper ballots is only possible while voting is open or until results are published (VOTING or VOTING_CLOSED).' }, { status: 409 });
+    }
+
     if (error || !data || !data[0]) {
       return NextResponse.json(
         { error: error?.message || 'Failed to void unused paper ballots.' },

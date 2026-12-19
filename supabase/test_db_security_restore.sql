@@ -42,3 +42,7 @@ REVOKE SET OPTION FOR f4_public_reader FROM postgres;
 
 -- S18: re-enable the candidate-list freeze.
 ALTER TABLE public.candidates ENABLE TRIGGER trg_candidates_frozen_during_voting;
+
+-- S19/S20: re-enable the phase gates.
+ALTER TABLE public.ballots ENABLE TRIGGER trg_ballots_vote_phase;
+ALTER TABLE public.election_settings ENABLE TRIGGER trg_election_dates_phase;

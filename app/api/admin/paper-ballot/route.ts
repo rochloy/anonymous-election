@@ -19,6 +19,10 @@ export async function POST(req: Request) {
       p_admin_id: adminSession?.id ?? null,
     });
 
+    if (error?.code === '23514') {
+      return NextResponse.json({ error: 'Paper ballots can only be issued while voting is open.' }, { status: 409 });
+    }
+
     if (error || !data || !data[0]?.success) {
       return NextResponse.json(
         { error: data?.[0]?.message || error?.message || 'Failed to issue paper ballot.' },

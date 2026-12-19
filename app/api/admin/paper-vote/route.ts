@@ -30,6 +30,10 @@ export async function POST(req: Request) {
       p_candidate_id: candidateId,
     });
 
+    if (error?.code === '23514') {
+      return NextResponse.json({ error: 'Recording paper votes is only possible while voting is open or until results are published (VOTING or VOTING_CLOSED).' }, { status: 409 });
+    }
+
     // Fallback: try private schema explicitly if public wrapper not present
     if (error) {
       try {
@@ -37,6 +41,9 @@ export async function POST(req: Request) {
           p_ballot_id: ballotId,
           p_candidate_id: candidateId,
         });
+        if (resPrivate.error?.code === '23514') {
+          return NextResponse.json({ error: 'Recording paper votes is only possible while voting is open or until results are published (VOTING or VOTING_CLOSED).' }, { status: 409 });
+        }
         if (!resPrivate.error && resPrivate.data) {
           data = resPrivate.data;
           error = null;

@@ -21,6 +21,10 @@ export async function POST(req: Request) {
       p_admin_id: adminSession?.id ?? null,
     });
 
+    if (error?.code === '23514') {
+      return NextResponse.json({ error: 'New paper ballots can only be printed before voting closes.' }, { status: 409 });
+    }
+
     if (error || !data || !data[0]) {
       return NextResponse.json(
         { error: error?.message || 'Failed to generate paper ballot batch.' },

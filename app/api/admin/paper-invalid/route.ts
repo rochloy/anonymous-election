@@ -27,6 +27,10 @@ export async function POST(req: Request) {
         p_admin_id: adminSession?.id ?? null,
       });
 
+      if (error?.code === '23514') {
+        return NextResponse.json({ error: 'Spoiling paper check-ins is only possible while voting is open or until results are published (VOTING or VOTING_CLOSED).' }, { status: 409 });
+      }
+
       if (error || !data || !data[0]?.success) {
         return NextResponse.json(
           { error: data?.[0]?.message || error?.message || 'Failed to spoil paper check-in.' },
@@ -42,6 +46,10 @@ export async function POST(req: Request) {
       p_reason: spoilReason,
       p_admin_id: adminSession?.id ?? null,
     });
+
+    if (error?.code === '23514') {
+      return NextResponse.json({ error: 'Voiding paper ballots is only possible while voting is open or until results are published (VOTING or VOTING_CLOSED).' }, { status: 409 });
+    }
 
     if (error || !data || !data[0]?.success) {
       return NextResponse.json(

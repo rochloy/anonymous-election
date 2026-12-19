@@ -290,80 +290,6 @@ If you did not request this, please ignore this email.`,
       });
     }
 
-    // Action: confirm phase change via email token (Step 1 of 3: email link click)
-    // ONLY marks token as used, does NOT change phase. Phase change happens in 'execute' action.
-    if (action === 'confirm') {
-      if (!token || !phase) {
-        return NextResponse.json({ error: 'Token and phase required' }, { status: 400 });
-      }
-
-      const crypto = await import('crypto');
-      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-
-      // Get current phase for validation
-      const { data: settings, error: settingsError } = await supabaseServer
-        .from('election_settings')
-        .select('current_phase')
-        .eq('id', 1)
-        .single();
-
-      if (settingsError || !settings) {
-        return NextResponse.json({ error: 'Election settings not found' }, { status: 404 });
-      }
-
-      const currentPhase = settings.current_phase;
-
-      // Verify token
-      const { data: tokenData, error: tokenError } = await supabaseServer
-        .from('phase_change_tokens')
-        .select('*')
-        .eq('token_hash', tokenHash)
-        .eq('to_phase', phase)
-        .single();
-
-      if (tokenError || !tokenData) {
-        return NextResponse.json({ error: 'Invalid or expired confirmation link' }, { status: 400 });
-      }
-
-      if (new Date(tokenData.expires_at) < new Date()) {
-        return NextResponse.json({ error: 'Confirmation link has expired' }, { status: 400 });
-      }
-
-      if (tokenData.used) {
-        return NextResponse.json({ error: 'Confirmation link already used' }, { status: 400 });
-      }
-
-      // Validate transition
-      const allowed = VALID_TRANSITIONS[currentPhase] || [];
-      if (!allowed.includes(phase)) {
-        return NextResponse.json(
-          { error: `Invalid transition from ${currentPhase} to ${phase}. Allowed: ${allowed.join(', ') || 'none (terminal)'}` },
-          { status: 400 }
-        );
-      }
-
-      // Mark token as used (Step 1 complete - email access confirmed)
-      await supabaseServer
-        .from('phase_change_tokens')
-        .update({ used: true, used_at: new Date().toISOString() })
-        .eq('token_hash', tokenHash);
-
-      // Audit log for email confirmation step
-      await insertAuditLog({
-        action: 'PHASE_CHANGE_EMAIL_CONFIRMED',
-        adminId: null,
-        details: { from_phase: currentPhase, to_phase: phase, method: 'email_link' },
-      });
-
-      const isReset = phase === 'SETUP';
-      return NextResponse.json({ 
-        success: true, 
-        message: isReset 
-          ? 'Email confirmed. Return to dashboard and type RESET to complete the phase reset.'
-          : 'Email confirmed. Return to dashboard and type CONFIRM to complete the phase change.',
-      });
-    }
-
     // Action: verify email confirmation was completed (for UI step 2 -> 3)
     if (action === 'verify_token') {
       if (!phase) {
@@ -704,6 +630,42 @@ If you did not request this, please ignore this email.`,
     if (action === 'update_dates') {
       const { nomination_start, nomination_end, voting_start, voting_end } = body;
 
+      if (currentPhase === 'VOTING_CLOSED' || currentPhase === 'COMPLETED') {
+        return NextResponse.json({ error: 'Election dates cannot be changed after voting has closed.' }, { status: 409 });
+      }
+
+      if (currentPhase === 'VOTING') {
+        // The dashboard sends all four dates on every save, so compare with the
+        // stored values and refuse only fields that actually change (same rule
+        // as the item-55 trigger): only voting_end may change, and only later.
+        const votingMessage = 'During voting, only the voting end date can be extended.';
+        const { data: dates, error: datesError } = await supabaseServer
+          .from('election_settings')
+          .select('nomination_start, nomination_end, voting_start, voting_end')
+          .eq('id', 1)
+          .single();
+        if (datesError || !dates) {
+          return NextResponse.json({ error: 'Failed to read election dates' }, { status: 500 });
+        }
+        const ms = (v: string | null | undefined) => (v ? new Date(v).getTime() : null);
+        const changes = (incoming: string | null | undefined, stored: string | null) =>
+          incoming !== undefined && ms(incoming) !== ms(stored);
+        if (
+          changes(nomination_start, dates.nomination_start) ||
+          changes(nomination_end, dates.nomination_end) ||
+          changes(voting_start, dates.voting_start)
+        ) {
+          return NextResponse.json({ error: votingMessage }, { status: 409 });
+        }
+        if (changes(voting_end, dates.voting_end)) {
+          const next = ms(voting_end);
+          const current = ms(dates.voting_end);
+          if (next === null || current === null || !(next > current)) {
+            return NextResponse.json({ error: votingMessage }, { status: 409 });
+          }
+        }
+      }
+
       const updates: Record<string, string | null> = {};
       if (nomination_start !== undefined) updates.nomination_start = nomination_start;
       if (nomination_end !== undefined) updates.nomination_end = nomination_end;
@@ -728,6 +690,9 @@ If you did not request this, please ignore this email.`,
         .eq('id', 1);
 
       if (updateError) {
+        if (updateError.code === '23514') {
+          return NextResponse.json({ error: 'Election dates cannot be changed in the current phase.' }, { status: 409 });
+        }
         return NextResponse.json({ error: 'Failed to update election dates' }, { status: 500 });
       }
 
@@ -805,10 +770,19 @@ async function handleConfirmPhaseChange(req: Request, token: string | undefined,
   }
 
   // Mark token as used (Step 1 complete - email access confirmed)
-  await supabaseServer
+  const { data: usedTokens, error: useError } = await supabaseServer
     .from('phase_change_tokens')
     .update({ used: true, used_at: new Date().toISOString() })
-    .eq('token_hash', tokenHash);
+    .eq('token_hash', tokenHash)
+    .eq('used', false)
+    .select();
+
+  if (useError) {
+    return NextResponse.json({ error: 'Failed to confirm phase change' }, { status: 500 });
+  }
+  if (!usedTokens || usedTokens.length === 0) {
+    return NextResponse.json({ error: 'Confirmation link already used' }, { status: 400 });
+  }
 
   // Audit log for email confirmation step
   await insertAuditLog({

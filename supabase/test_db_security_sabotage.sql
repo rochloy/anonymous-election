@@ -1,6 +1,6 @@
 -- test_db_security_sabotage.sql
 --
--- DELIBERATELY breaks ten security invariants to prove the suite can fail
+-- DELIBERATELY breaks twelve security invariants to prove the suite can fail
 -- (the test-a-guard-against-known-bad-input rule). Used only by
 -- `scripts/test-db-security.sh prove-red` against the DISPOSABLE LOCAL
 -- FIXTURE. Refuses to run if the database looks Supabase-provisioned.
@@ -16,6 +16,8 @@
 --   is_active guard stripped from both digital vote writers      [S16]
 --   f4_results totalVotes counts ballots for inactive candidates [S17]
 --   candidates freeze trigger disabled                          [S18]
+--   ballots vote-phase trigger disabled                         [S19]
+--   election dates phase trigger disabled                       [S20]
 --
 -- Undo with test_db_security_restore.sql.
 
@@ -68,3 +70,7 @@ REVOKE SET OPTION FOR f4_public_reader FROM postgres;
 
 -- S18: disable the candidate-list freeze.
 ALTER TABLE public.candidates DISABLE TRIGGER trg_candidates_frozen_during_voting;
+
+-- S19/S20: disable the phase gates.
+ALTER TABLE public.ballots DISABLE TRIGGER trg_ballots_vote_phase;
+ALTER TABLE public.election_settings DISABLE TRIGGER trg_election_dates_phase;

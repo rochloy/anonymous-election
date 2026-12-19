@@ -47,6 +47,7 @@ Anonymous Election System is a secure, anonymous digital voting platform with pa
 
 ### Tab 3: Record / Spoil Vote
 - **Record**: Scan ballot QR or enter ballot ID + candidate to record paper vote
+- **When paper actions are allowed**: check-in and issuing only while voting is open (VOTING); recording, voiding and spoiling during VOTING and VOTING_CLOSED (so paper ballots can be counted after polls close); nothing once results are published (COMPLETED). Printing new paper ballot batches is possible from SETUP until voting closes — reprints during voting are fine. Outside these windows the action is refused with an explanation.
 - **Spoil**: Mark ballot as spoiled/invalid with reason
 
 ### Tab 4: Election Settings
@@ -55,7 +56,7 @@ Anonymous Election System is a secure, anonymous digital voting platform with pa
   1. Click "Advance to X" → confirmation email sent to admin
   2. Click email link → auto-confirms (or call verify_token API)
   3. Return to dashboard, type "CONFIRM" → final confirmation dialog → execute
-- **Election Dates**: Set nomination/voting periods (Save Dates button)
+- **Election Dates**: Set nomination/voting periods (Save Dates button). All dates can be changed until nominations close; while voting is open only the voting end date can be changed, and only extended (e.g. after an outage); after voting closes the dates are locked.
 - **Voting Link Validity**: Set how long emailed voting links stay valid, in hours (1–2160; default 168 = 7 days). Applies to voting links dispatched *after* you save; does not change links already sent.
 - **Voter Age Requirement**: When enabled, members must meet the minimum age (as of the voting start date, or the current date if unset) to be eligible. Age is derived at import time; DOB is never stored.
 - **Member Roster**: **Allow adding members during voting** (default off, ⚠ not recommended). Only enable to accommodate members physically present during paper voting whose roster entry was incomplete. The setting itself can only be changed during SETUP / NOMINATION / NOMINATION_CLOSED / VOTING; it locks once voting closes.
