@@ -19,7 +19,7 @@ A privacy-first voting system for a 300-member community electing a Committee He
 
 > **✅ Fresh-rebuild path restored (2026-10-08).** `supabase/schema.sql` is now the
 > **consolidated baseline** — a verified point-in-time snapshot of the live database's
-> application schemas (`public`, `private`, `governance`) at migration item 53 (re-snapshot
+> application schemas (`public`, `private`, `governance`) at migration item 54 (re-snapshot
 > 2026-12-19; first generated at item 50 on 2026-10-08). It is
 > self-contained: it creates the `extensions` schema, the required extensions
 > (`uuid-ossp`, `pg_trgm`, `pgcrypto`), and the `f4_public_reader` role, then builds the
@@ -28,12 +28,12 @@ A privacy-first voting system for a 300-member community electing a Committee He
 > To rebuild a fresh environment: run `supabase/schema.sql` against an **empty** database
 > with psql (`psql -X -v ON_ERROR_STOP=1 --single-transaction -f supabase/schema.sql`; not
 > the SQL Editor — the file uses psql meta-commands),
-> apply any migrations numbered above item 53 (none yet — check
+> apply any migrations numbered above item 54 (none yet — check
 > `docs/TECHNICAL_GUIDE.md`), optionally run `supabase/seed.sql`, then verify with
-> `npm run test:db-security` — the standing 17-check security suite is the baseline's
+> `npm run test:db-security` — the standing 18-check security suite is the baseline's
 > acceptance test (it passed against a baseline-built database along with a full
 > paper-vote happy-path probe on 2026-10-08, and again — plus `prove-red` — against the
-> item-53 re-snapshot on 2026-12-19).
+> item-53 and item-54 re-snapshots on 2026-12-19).
 >
 > The historical migration list in `docs/TECHNICAL_GUIDE.md` remains a **record of the
 > order in which migrations were applied to the live database** — do NOT replay it onto
