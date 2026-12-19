@@ -18,6 +18,7 @@
 --   candidates freeze trigger disabled                          [S18]
 --   ballots vote-phase trigger disabled                         [S19]
 --   election dates phase trigger disabled                       [S20]
+--   audit-log personal-data constraint dropped                  [S21]
 --
 -- Undo with test_db_security_restore.sql.
 
@@ -74,3 +75,6 @@ ALTER TABLE public.candidates DISABLE TRIGGER trg_candidates_frozen_during_votin
 -- S19/S20: disable the phase gates.
 ALTER TABLE public.ballots DISABLE TRIGGER trg_ballots_vote_phase;
 ALTER TABLE public.election_settings DISABLE TRIGGER trg_election_dates_phase;
+
+-- S21: drop the audit-log personal-data constraint.
+ALTER TABLE public.vote_audit_log DROP CONSTRAINT IF EXISTS vote_audit_log_no_personal_data_chk;

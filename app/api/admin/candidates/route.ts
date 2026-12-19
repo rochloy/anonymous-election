@@ -3,6 +3,7 @@ import { supabaseServer } from '@/lib/supabase-server';
 import { requireAdmin, requireAdminWithCsrf, getAdminSession } from '../auth';
 import { validateFields, validateEmail, validateLength, INPUT_LIMITS } from '@/lib/input-validation';
 import { insertAuditLog } from '@/lib/audit-log';
+import { logError } from '@/lib/safe-log';
 
 // The candidate list is frozen once voting opens (item 54 enforces this in the
 // database too; this check gives admins a clear 409 instead of a raw error).
@@ -88,11 +89,12 @@ export async function POST(req: Request) {
     }
 
     // Audit log
-    await insertAuditLog({
+    const auditResult = await insertAuditLog({
       action: 'CANDIDATE_CREATED',
       adminId: adminSession?.id || null,
-      details: { candidate_id: data.id, full_name: data.full_name, admin_ip: adminSession?.ip_address },
+      details: { candidate_id: data.id, admin_ip: adminSession?.ip_address },
     });
+    if (auditResult?.error) logError('admin/candidates create audit failed', auditResult.error);
 
     return NextResponse.json({ success: true, candidate: data });
   } catch (err: unknown) {

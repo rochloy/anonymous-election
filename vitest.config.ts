@@ -17,6 +17,7 @@ export default defineConfig({
       'phase-email-failure.test.ts',
       'candidates-freeze.test.ts',
       'phase-integrity.test.ts',
+      'admin-data-quality.test.ts',
     ],
     clearMocks: true,
   },

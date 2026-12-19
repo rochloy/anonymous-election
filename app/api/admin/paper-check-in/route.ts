@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
 import { requireAdminWithCsrf, getAdminSession } from '../auth';
 import { insertAuditLog } from '@/lib/audit-log';
+import { logError } from '@/lib/safe-log';
 
 export async function POST(req: Request) {
   const authFail = await requireAdminWithCsrf(req);
@@ -36,19 +37,16 @@ export async function POST(req: Request) {
     const res = data[0];
 
     // Audit log (RPC writes PARTICIPATION_AUDIT, but we also log at app layer)
-    await insertAuditLog({
+    const auditResult = await insertAuditLog({
       action: 'PAPER_CHECK_IN_API',
       adminId: adminSession?.id || null,
       memberId,
       details: {
-        short_code: res.short_code,
-        member_name: res.member_name,
-        member_code: res.member_code,
-        participation_date: res.participation_date,
         status: res.status,
         admin_ip: adminSession?.ip_address,
       },
     });
+    if (auditResult?.error) logError('admin/paper-check-in audit failed', auditResult.error);
 
     return NextResponse.json({
       success: true,

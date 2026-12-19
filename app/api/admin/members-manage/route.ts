@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseServer } from '@/lib/supabase-server';
 import { requireAdmin, requireAdminWithCsrf, getAdminSession } from '../auth';
 import { insertAuditLog } from '@/lib/audit-log';
+import { logError } from '@/lib/safe-log';
 import { validateEmail, validateLength, validatePhone, INPUT_LIMITS } from '@/lib/input-validation';
 
 export async function GET(req: Request) {
@@ -91,12 +92,13 @@ export async function PATCH(req: Request) {
     }
 
     // Audit log
-    await insertAuditLog({
+    const auditResult = await insertAuditLog({
       action: is_active ? 'MEMBER_ACTIVATED' : 'MEMBER_DEACTIVATED',
       adminId: adminSession?.id || null,
       memberId: id,
-      details: { member_code: data.member_code, full_name: data.full_name, admin_ip: adminSession?.ip_address },
+      details: { admin_ip: adminSession?.ip_address },
     });
+    if (auditResult?.error) logError('admin/members-manage active audit failed', auditResult.error);
 
     return NextResponse.json({ success: true, member: data });
   } catch (err: unknown) {
@@ -229,12 +231,13 @@ export async function POST(req: Request) {
         .eq('id', data.id);
     }
 
-    await insertAuditLog({
+    const auditResult = await insertAuditLog({
       action: 'MEMBER_CREATED',
       adminId: adminSession?.id || null,
       memberId: data.id,
-      details: { member_code: data.member_code, full_name: data.full_name, admin_ip: adminSession?.ip_address },
+      details: { admin_ip: adminSession?.ip_address },
     });
+    if (auditResult?.error) logError('admin/members-manage create audit failed', auditResult.error);
 
     return NextResponse.json({ success: true, member: data });
   } catch (err: unknown) {

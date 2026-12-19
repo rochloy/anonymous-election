@@ -314,7 +314,7 @@ If you did not request this, please ignore this email.`,
       }
 
       if (tokenData.admin_session_id !== (adminSession?.id || null)) {
-        return NextResponse.json({ error: 'Confirmation token is not valid for this admin session.' }, { status: 400 });
+        return NextResponse.json({ error: 'This confirmation was requested in an earlier login session. Please request a new confirmation email.' }, { status: 400 });
       }
 
       if (!tokenData.expires_at || new Date(tokenData.expires_at) < new Date()) {
@@ -351,7 +351,7 @@ If you did not request this, please ignore this email.`,
       }
 
       if (tokenData.admin_session_id !== (adminSession?.id || null)) {
-        return NextResponse.json({ error: 'Confirmation token is not valid for this admin session.' }, { status: 400 });
+        return NextResponse.json({ error: 'This confirmation was requested in an earlier login session. Please request a new confirmation email.' }, { status: 400 });
       }
 
       if (!tokenData.expires_at || new Date(tokenData.expires_at) < new Date()) {
@@ -546,7 +546,7 @@ If you did not request this, please ignore this email.`,
       }
 
       if (tokenData.admin_session_id !== (adminSession?.id || null)) {
-        return NextResponse.json({ error: 'Confirmation token is not valid for this admin session.' }, { status: 400 });
+        return NextResponse.json({ error: 'This confirmation was requested in an earlier login session. Please request a new confirmation email.' }, { status: 400 });
       }
 
       if (!tokenData.expires_at || new Date(tokenData.expires_at) < new Date()) {

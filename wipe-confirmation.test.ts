@@ -51,6 +51,11 @@ vi.mock('@/lib/supabase-server', () => {
     if (table === 'wipe_confirmation_tokens') {
       return {
         select: vi.fn(() => ({
+          neq: vi.fn(() => ({
+            not: vi.fn(() => ({
+              gt: vi.fn(() => ({ limit: vi.fn(async () => ({ data: [], error: null })) })),
+            })),
+          })),
           eq: vi.fn((field: string, val: string) => ({
             eq: vi.fn(() => ({
               maybeSingle: vi.fn(async () => ({ data: state.tokenRow, error: null })),

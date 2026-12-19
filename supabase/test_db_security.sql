@@ -44,6 +44,7 @@
 --   S19 item-55 end state: ballots / paper blanks / paper ballots writes are
 --       phase-gated by enabled triggers (closes the F4 phase-close race)
 --   S20 item-55 end state: election dates are phase-gated by an enabled trigger
+--   S21 item-56 end state: vote_audit_log.details rejects personal-data keys (F7)
 
 \echo '=== db-security suite: start ==='
 
@@ -311,6 +312,19 @@ IF NOT EXISTS (SELECT 1 FROM pg_trigger t
                   AND t.tgname = 'trg_election_dates_phase' AND t.tgenabled = 'O'
                   AND t.tgfoid = 'private.enforce_election_dates_phase()'::regprocedure) THEN
   RAISE EXCEPTION 'DB-SECURITY-FAIL S20: election date phase gate missing or disabled.';
+END IF;
+END $$;
+
+\echo '--- S21: audit-log details reject personal-data keys (item 56) ---'
+DO $$ DECLARE v_def text; BEGIN
+SELECT pg_get_constraintdef(c.oid) INTO v_def
+  FROM pg_constraint c
+ WHERE c.conrelid = 'public.vote_audit_log'::regclass
+   AND c.conname = 'vote_audit_log_no_personal_data_chk' AND c.convalidated AND c.contype = 'c';
+IF v_def IS NULL
+   OR v_def NOT LIKE '%full_name%' OR v_def NOT LIKE '%member_name%' OR v_def NOT LIKE '%member_code%'
+   OR v_def NOT LIKE '%email%' OR v_def NOT LIKE '%phone%' OR v_def NOT LIKE '%participation_date%' THEN
+  RAISE EXCEPTION 'DB-SECURITY-FAIL S21: audit-log personal-data constraint missing, not validated or weakened.';
 END IF;
 END $$;
 

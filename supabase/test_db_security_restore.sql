@@ -46,3 +46,12 @@ ALTER TABLE public.candidates ENABLE TRIGGER trg_candidates_frozen_during_voting
 -- S19/S20: re-enable the phase gates.
 ALTER TABLE public.ballots ENABLE TRIGGER trg_ballots_vote_phase;
 ALTER TABLE public.election_settings ENABLE TRIGGER trg_election_dates_phase;
+
+-- S21: restore the audit-log personal-data constraint (same DDL as item 56).
+ALTER TABLE public.vote_audit_log DROP CONSTRAINT IF EXISTS vote_audit_log_no_personal_data_chk;
+ALTER TABLE public.vote_audit_log
+  ADD CONSTRAINT vote_audit_log_no_personal_data_chk CHECK (
+    NOT (COALESCE(details, '{}'::jsonb) ?| ARRAY[
+      'full_name', 'member_name', 'member_code', 'email', 'phone', 'participation_date'
+    ])
+  );

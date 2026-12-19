@@ -230,13 +230,32 @@ If you did not request this, ignore this email.`,
         );
       }
 
-      const { data: tokenRow } = await supabaseServer
+      const { data: tokenRow, error: tokenError } = await supabaseServer
         .from('wipe_confirmation_tokens')
         .select('token_hash, confirmed_at, expires_at')
         .eq('admin_session_id', adminSession.id)
         .maybeSingle();
 
+      if (tokenError) {
+        logError('admin/wipe-database execute token read failed', tokenError);
+        return serverError();
+      }
       if (!tokenRow) {
+        // Diagnostic only: another session's confirmation must never authorize this wipe.
+        const { data: earlierTokens, error: earlierError } = await supabaseServer
+          .from('wipe_confirmation_tokens')
+          .select('admin_session_id')
+          .neq('admin_session_id', adminSession.id)
+          .not('confirmed_at', 'is', null)
+          .gt('expires_at', new Date().toISOString())
+          .limit(1);
+        if (earlierError) {
+          logError('admin/wipe-database execute earlier token read failed', earlierError);
+          return serverError();
+        }
+        if (earlierTokens && earlierTokens.length > 0) {
+          return NextResponse.json({ error: 'This confirmation was requested in an earlier login session. Please request a new confirmation email.' }, { status: 400 });
+        }
         return NextResponse.json({ error: 'Email confirmation required. Please request a confirmation email first.' }, { status: 400 });
       }
       if (!tokenRow.confirmed_at) {

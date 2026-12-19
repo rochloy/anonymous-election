@@ -14,8 +14,7 @@ export async function GET() {
     const { count: totalMembers } = await supabaseServer
       .from('members').select('*', { count: 'exact', head: true }).eq('is_active', true);
     const { count: votesCast } = await supabaseServer
-      .from('tokens').select('*', { count: 'exact', head: true })
-      .eq('type', 'VOTING').eq('is_used', true);
+      .from('ballots').select('*', { count: 'exact', head: true });
 
     const members = totalMembers || 0;
     const votes = votesCast || 0;

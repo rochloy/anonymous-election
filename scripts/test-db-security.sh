@@ -100,7 +100,7 @@ case "$MODE" in
       RED_OK=0
     fi
     MISSING=""
-    for ID in S01 S02 S03 S04 S06 S08 S13 S15 S16 S17 S18 S19 S20; do
+    for ID in S01 S02 S03 S04 S06 S08 S13 S15 S16 S17 S18 S19 S20 S21; do
       echo "$RED_OUT" | grep -q "DB-SECURITY-FAIL $ID:" || MISSING="$MISSING $ID"
     done
     if [ -n "$MISSING" ]; then

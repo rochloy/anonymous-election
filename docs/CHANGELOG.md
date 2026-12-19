@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-19
+
+### Security
+
+- **The audit log no longer stores personal data (pentest F7; migration item 56).** Candidate create, member create/activate/deactivate and paper check-in now log IDs only; a database CHECK constraint on `vote_audit_log.details` rejects `full_name`, `member_name`, `member_code`, `email`, `phone` and `participation_date`, so the rule holds structurally. Existing audit rows are not rewritten (the log is append-only and hash-chained). Side finding fixed: paper check-in audit entries paired `short_code` with `member_id`, which the existing no-colocation constraint rejects — those entries were being silently dropped and are now recorded.
+- **Audit write failures are logged** (fixed context strings, no data) instead of being swallowed, in the four affected admin routes.
+- **Clearer confirmation errors (pentest F11).** A confirmation link from an earlier login session now says so ("request a new confirmation email") instead of a generic expired/invalid message — phase execute, phase reset and database wipe. The session binding itself is unchanged: an earlier session's token still cannot authorize anything.
+- **Security suite gains S21** (personal-data constraint present, validated, unweakened).
+
+### Fixed
+
+- **Admin turnout statistic counted the wrong thing (pentest F10).** The dashboard "votes cast" figure counted used digital voting tokens, so paper ballots were invisible. It now counts ballots (digital + paper), matching the reporting and public-results sources. Turnout remains hidden while voting is open (anti-coercion, unchanged).
+
 ## [0.21.0] - 2026-12-19
 
 ### Security
