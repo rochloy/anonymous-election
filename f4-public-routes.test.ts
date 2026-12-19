@@ -171,7 +171,7 @@ describe('F4 public routes RPC cutover', () => {
     });
     const { GET } = await importFreshRoute('@/app/api/candidates/route');
     const res = await GET();
-    expect(await res.json()).toEqual([{ id: 'c1', full_name: 'Candidate One', statement: 'S1', photo_url: null }]);
+    expect(await res.json()).toEqual([{ id: 'c1', full_name: 'Candidate One', statement: 'S1' }]);
     expect(res.status).toBe(200);
   });
 
@@ -289,7 +289,7 @@ describe('F4 public routes RPC cutover', () => {
       published: true,
       phase: 'COMPLETED',
       totalVotes: 2,
-      results: [{ id: 'c1', full_name: 'Candidate One', statement: null, photo_url: null, votes: 2, percentage: 100 }],
+      results: [{ id: 'c1', full_name: 'Candidate One', statement: null, votes: 2, percentage: 100 }],
       receiptStatus: { searchedCode: 'VC-AAAAAAAAAA', found: true },
     });
 

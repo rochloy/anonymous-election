@@ -261,7 +261,7 @@ describe('rate-limit fault policy', () => {
     state.rpcQueue.push({ data: { allowed: true }, error: null });
     const allowRes = await proxy(new NextRequest('http://test.local/api/admin/members'));
     expect(allowRes.status).toBe(200);
-    expect(allowRes.headers.get('Content-Security-Policy')).toContain("img-src 'self' data: https: blob:");
+    expect(allowRes.headers.get('Content-Security-Policy')).toContain("img-src 'self' data: blob:;");
 
     state.rpcQueue.push({ throwMessage: 'proxy-throw' });
     const throwRes = await proxy(new NextRequest('http://test.local/api/admin/members'));
