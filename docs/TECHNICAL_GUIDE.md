@@ -206,7 +206,7 @@ described at item 46 is **not** that general-purpose recipe. For changes to the 
 hosted database, apply only the new terminal migration after the already-applied items,
 subject to its own approval and verification gates.
 
-1. `supabase/schema.sql` — **Consolidated baseline (2026-10-08; re-snapshot at item 53 on 2026-12-19): supersedes historical items 2–53 for fresh rebuilds.** A verified point-in-time snapshot of the live application schemas at item 53, self-contained (creates the `extensions` schema, the `uuid-ossp`/`pg_trgm`/`pgcrypto` extensions, and the `f4_public_reader` role). Items 2–47 below are the historical application-order record — they are all already included in the baseline; do NOT replay them onto a baseline-built database. Accepted by the standing security-invariant suite (`npm run test:db-security`) plus a full paper-vote happy-path probe against a baseline-built local database.
+1. `supabase/schema.sql` — **Consolidated baseline (2026-10-08; re-snapshot at item 54 on 2026-12-19): supersedes historical items 2–54 for fresh rebuilds.** A verified point-in-time snapshot of the live application schemas at item 54, self-contained (creates the `extensions` schema, the `uuid-ossp`/`pg_trgm`/`pgcrypto` extensions, and the `f4_public_reader` role). Items 2–47 below are the historical application-order record — they are all already included in the baseline; do NOT replay them onto a baseline-built database. Accepted by the standing security-invariant suite (`npm run test:db-security`) plus a full paper-vote happy-path probe against a baseline-built local database.
 2. `supabase/migration_paper_ballots.sql`
 3. `supabase/migration_fix_paper_rpcs.sql`
 4. `supabase/migration_public_wrappers.sql`
@@ -282,6 +282,8 @@ subject to its own approval and verification gates.
 52. `supabase/migration_tier1_remove_provision.sql` — **Removes `provision_voting_entitlements` (private + public service_role wrapper) — Tier-1 pentest fix F9, Option C.** The batch-provision RPC created VOTING entitlements with `channel_sent='NONE'` and a server-side raw hash nobody holds; `tokens-dispatch` then refuses those members ("Already has an unused VOTING token"), so provisioned members could never receive a digital voting link (live-confirmed 2026-12-18). Digital links are issued exclusively via `tokens-dispatch`; paper entitlements are created lazily by `check_in_paper_voter`. `ensure_voting_entitlement` is retained (used by dispatch + paper check-in). Idempotent (`DROP FUNCTION IF EXISTS`) so a fresh baseline rebuild — which no longer defines the RPC — is unaffected. Companion app change: `POST /api/admin/tokens-provision` route deleted. **Hosted-applied 2026-12-19.** Included in the item-53 baseline re-snapshot.
 
 53. `supabase/migration_tier1_digital_vote_integrity.sql` — **Digital-vote integrity — Tier-1 pentest fix F3 (hosted-applied 2026-12-19).** Adds the candidate `is_active` guard to `private.cast_anonymous_digital_vote` and `private.submit_anonymous_vote` (matching `submit_paper_vote`), and makes `public.f4_results` count `totalVotes` over active-candidate ballots only, so the total reconciles with the published list and percentages sum to 100. Single transaction; the item-49 SET ROLE dance applies to `f4_results`. Pinned by suite checks S16/S17 (proven RED via sabotage/restore); behavior verified locally (inactive vote rejected with no ballot written; active-candidate control succeeds). Included in the item-53 baseline re-snapshot.
+
+54. `supabase/migration_freeze_candidates_during_voting.sql` — **Candidate list frozen once voting opens (F3 follow-up, Option A).** Row-level BEFORE INSERT/UPDATE/DELETE trigger `trg_candidates_frozen_during_voting` on `public.candidates` (function `private.enforce_candidates_frozen_during_voting`, SECURITY DEFINER, empty search_path, PUBLIC/anon/authenticated revoked) raises `check_violation` when the phase is VOTING, VOTING_CLOSED or COMPLETED — the same freeze point as `paper_ballot_layout`. Reads the phase `FOR SHARE` so edits serialize with phase changes. TRUNCATE (SETUP-only wipe, `seed.sql`) is unaffected; `seed.sql` now opens VOTING after loading candidates. Companion app change: `app/api/admin/candidates` returns 409 for POST/PATCH/DELETE from VOTING onward (and maps a racing trigger error to 409); the dashboard disables the controls. Pinned by suite check S18. **Hosted-applied 2026-12-19**; included in the item-54 baseline re-snapshot.
 
    > Local harness note: the standalone local `/tmp` SQL driver/parser currently pins canonical item 45. If replay is attempted after adding canonical item 46+ to docs, update that local driver manifest first (do not assume auto-discovery).
 
@@ -380,7 +382,7 @@ fixture**, not a provisioning tool: one run resets the database to a single know
 (every run wipes first).
 
 > **✅ Fresh-rebuild path restored (2026-10-08).** `supabase/schema.sql` is now the
-> consolidated baseline (snapshot at item 53, re-taken 2026-12-19). The procedure below is executable again.
+> consolidated baseline (snapshot at item 54, re-taken 2026-12-19). The procedure below is executable again.
 
 Procedure:
 
@@ -390,13 +392,13 @@ Procedure:
    meta-commands, and single-transaction guarantees a failed run leaves nothing behind. It is self-contained: it creates the `extensions` schema,
    the required extensions (`uuid-ossp`, `pg_trgm`, `pgcrypto`), and the `f4_public_reader`
    role, then builds all application schemas verbatim. Do NOT also replay the historical
-   migration list — the baseline already includes items 1–53.
-2. Apply any migrations numbered **above item 53** (see the canonical run order above;
+   migration list — the baseline already includes items 1–54.
+2. Apply any migrations numbered **above item 54** (see the canonical run order above;
    none yet).
 3. Optionally run `supabase/seed.sql` **last**. It wipes all election-scoped tables, then
    loads the fixture and sets phase = `VOTING`.
 4. Verify with `npm run test:db-security` (or `scripts/test-db-security.sh hosted`) — the
-   standing 17-check suite is the baseline's acceptance test. On 2026-10-08 it passed
+   standing 18-check suite is the baseline's acceptance test. On 2026-10-08 it passed
    against a baseline-built local database together with a full paper-vote happy-path
    probe (cast → PB- receipt verify → ballot-ID verify → short-code generation).
 

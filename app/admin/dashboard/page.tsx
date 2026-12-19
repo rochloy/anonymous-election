@@ -1948,6 +1948,13 @@ export default function AdminDashboard() {
     phaseInfo?.currentPhase === 'VOTING_CLOSED' ||
     phaseInfo?.currentPhase === 'COMPLETED';
 
+  // Candidate list is frozen from VOTING onward (server returns 409; DB trigger enforces it).
+  const candidatesLocked =
+    phaseInfo?.currentPhase === 'VOTING' ||
+    phaseInfo?.currentPhase === 'VOTING_CLOSED' ||
+    phaseInfo?.currentPhase === 'COMPLETED';
+  const candidatesLockedTitle = 'Candidate list is locked — voting has started';
+
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMemberName.trim()) {
@@ -4121,12 +4128,18 @@ if (!mounted) {
         {/* Tab 5: Candidate Management */}
         {activeTab === 'candidates' && (
           <div className="space-y-6 print:hidden">
+            {candidatesLocked && (
+              <div role="status" className="p-3 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg text-yellow-800 dark:text-yellow-300 text-sm">
+                The candidate list is locked because voting has opened. Candidates can only be added or changed before voting starts.
+              </div>
+            )}
             {/* Add/Edit Candidate Form */}
             <div className="bg-white dark:bg-gray-800 p-6 rounded-lg shadow">
               <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
                 {editingCandidateId ? 'Edit Candidate' : 'Add New Candidate'}
               </h2>
               <form onSubmit={handleSaveCandidate} className="space-y-4">
+               <fieldset disabled={candidatesLocked} className="space-y-4 min-w-0 border-0 p-0 m-0">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
                     Full Name <span className="text-red-500">*</span>
@@ -4167,7 +4180,9 @@ if (!mounted) {
                 <div className="flex gap-3">
                   <button
                     type="submit"
-                    disabled={loading}
+                    disabled={loading || candidatesLocked}
+                    title={candidatesLocked ? candidatesLockedTitle : undefined}
+                    aria-disabled={candidatesLocked || undefined}
                     className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded font-medium disabled:opacity-50"
                   >
                     {loading ? 'Saving...' : editingCandidateId ? 'Update Candidate' : 'Create Candidate'}
@@ -4183,6 +4198,7 @@ if (!mounted) {
                     </button>
                   )}
                 </div>
+               </fieldset>
               </form>
             </div>
 
@@ -4219,14 +4235,16 @@ if (!mounted) {
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => handleEditCandidate(c)}
-                          disabled={loading}
+                          disabled={loading || candidatesLocked}
+                          title={candidatesLocked ? candidatesLockedTitle : undefined}
                           className="px-3 py-1.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded disabled:opacity-50"
                         >
                           Edit
                         </button>
                         <button
                           onClick={() => handleToggleCandidateActive(c)}
-                          disabled={loading}
+                          disabled={loading || candidatesLocked}
+                          title={candidatesLocked ? candidatesLockedTitle : undefined}
                           className={`px-3 py-1.5 text-xs font-medium rounded text-white disabled:opacity-50 ${
                             c.is_active !== false
                               ? 'bg-yellow-600 hover:bg-yellow-700'
@@ -4237,7 +4255,8 @@ if (!mounted) {
                         </button>
                         <button
                           onClick={() => handleDeleteCandidate(c.id)}
-                          disabled={loading}
+                          disabled={loading || candidatesLocked}
+                          title={candidatesLocked ? candidatesLockedTitle : undefined}
                           className="px-3 py-1.5 text-xs bg-red-600 hover:bg-red-700 text-white font-medium rounded disabled:opacity-50"
                         >
                           Delete

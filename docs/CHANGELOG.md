@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-19
+
+### Changed
+
+- **The candidate list is frozen once voting opens (F3 follow-up; migration item 54).** From VOTING onward no candidate can be added, edited, activated/deactivated or deleted — enforced by a database trigger, with a clear 409 from the admin API and disabled controls plus a notice in the dashboard Candidates tab. Previously a candidate could be deactivated mid-vote, which (since v0.19.0) silently removed their already-cast votes from the published totals. A candidate who withdraws during voting now stays on the ballot with their votes counted. Same freeze point as the paper ballot layout. `seed.sql` now opens VOTING after loading candidates. Hosted-applied 2026-12-19; `schema.sql` re-snapshotted at item 54.
+- **Security suite gains S18** (freeze trigger present, enabled, covering INSERT/UPDATE/DELETE); proven RED via sabotage/restore.
+
 ## [0.19.0] - 2026-12-19
 
 ### Removed

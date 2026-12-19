@@ -1,9 +1,9 @@
 -- supabase/schema.sql — Stage 2 consolidated baseline
 --
 -- Point-in-time snapshot of the live database's APPLICATION schemas
--- (public, private, governance) at canonical migration item 53, generated
+-- (public, private, governance) at canonical migration item 54, generated
 -- 2026-12-19 via schema-only pg_dump (re-snapshot of the item-50 baseline
--- first generated 2026-10-08; items 51-53 are now included). The day-one file
+-- first generated 2026-10-08; items 51-54 are now included). The day-one file
 -- this lineage replaced was mechanically disarmed by F15.
 --
 -- How to rebuild a fresh Supabase project:
@@ -17,11 +17,11 @@
 --      the f4_public_reader role. Supabase stock roles (anon, authenticated,
 --      service_role, supabase_admin) are assumed to exist.
 --   2. Apply any migrations numbered ABOVE the snapshot item (none yet at
---      item 53; check docs/TECHNICAL_GUIDE.md "Database Migrations" for the
+--      item 54; check docs/TECHNICAL_GUIDE.md "Database Migrations" for the
 --      canonical run order).
 --   3. Optionally seed test data (supabase/seed.sql) or import real members.
 --   4. Verify: npm run test:db-security (or scripts/test-db-security.sh
---      hosted) — the standing 17-check suite is this baseline's acceptance
+--      hosted) — the standing 18-check suite is this baseline's acceptance
 --      test.
 --
 -- Deliberately stripped from the raw dump: the 12 platform-owned
@@ -62,14 +62,14 @@ GRANT CREATE ON SCHEMA public TO f4_public_reader;
 GRANT f4_public_reader TO postgres WITH SET OPTION;
 
 -- ---------------------------------------------------------------------------
--- Verbatim pg_dump body (application schemas, snapshot at item 53).
+-- Verbatim pg_dump body (application schemas, snapshot at item 54).
 -- ---------------------------------------------------------------------------
 
 --
 -- PostgreSQL database dump
 --
 
-\restrict 3bkRrj6RXq33TnNclpgJpcAg4aJeauj50Tm0iWAULryTgcW91DIphzmUUSmyCG7
+\restrict 4gurDRvG6kXsWsrhvQBfku4VjDxPJkoQnMd927TXM2rKDV2rVt268z1w2X5Wz89
 
 -- Dumped from database version 17.6
 -- Dumped by pg_dump version 17.6
@@ -866,6 +866,37 @@ $$;
 
 
 ALTER FUNCTION private.create_member(p_full_name text, p_email text, p_phone text, p_member_code text) OWNER TO postgres;
+
+--
+-- Name: enforce_candidates_frozen_during_voting(); Type: FUNCTION; Schema: private; Owner: postgres
+--
+
+CREATE FUNCTION private.enforce_candidates_frozen_during_voting() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  v_phase text;
+BEGIN
+  SELECT s.current_phase::text INTO v_phase
+    FROM public.election_settings AS s
+   WHERE s.id = 1
+     FOR SHARE;
+
+  IF v_phase IN ('VOTING', 'VOTING_CLOSED', 'COMPLETED') THEN
+    RAISE EXCEPTION 'candidate list is frozen once voting opens (phase %)', v_phase
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION private.enforce_candidates_frozen_during_voting() OWNER TO postgres;
 
 --
 -- Name: enforce_paper_ballot_layout_immutable(); Type: FUNCTION; Schema: private; Owner: postgres
@@ -4046,6 +4077,13 @@ CREATE TRIGGER trg_adjudication_no_update BEFORE DELETE OR UPDATE ON public.elig
 
 
 --
+-- Name: candidates trg_candidates_frozen_during_voting; Type: TRIGGER; Schema: public; Owner: postgres
+--
+
+CREATE TRIGGER trg_candidates_frozen_during_voting BEFORE INSERT OR DELETE OR UPDATE ON public.candidates FOR EACH ROW EXECUTE FUNCTION private.enforce_candidates_frozen_during_voting();
+
+
+--
 -- Name: anonymous_nominations trg_nominations_immutable; Type: TRIGGER; Schema: public; Owner: postgres
 --
 
@@ -4567,6 +4605,13 @@ GRANT ALL ON TABLE public.members TO service_role;
 
 REVOKE ALL ON FUNCTION private.create_member(p_full_name text, p_email text, p_phone text, p_member_code text) FROM PUBLIC;
 GRANT ALL ON FUNCTION private.create_member(p_full_name text, p_email text, p_phone text, p_member_code text) TO service_role;
+
+
+--
+-- Name: FUNCTION enforce_candidates_frozen_during_voting(); Type: ACL; Schema: private; Owner: postgres
+--
+
+REVOKE ALL ON FUNCTION private.enforce_candidates_frozen_during_voting() FROM PUBLIC;
 
 
 --
@@ -5449,7 +5494,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES 
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 3bkRrj6RXq33TnNclpgJpcAg4aJeauj50Tm0iWAULryTgcW91DIphzmUUSmyCG7
+\unrestrict 4gurDRvG6kXsWsrhvQBfku4VjDxPJkoQnMd927TXM2rKDV2rVt268z1w2X5Wz89
 
 
 -- ---------------------------------------------------------------------------

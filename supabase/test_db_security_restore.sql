@@ -39,3 +39,6 @@ END $$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM f4_public_reader;
 REVOKE SET OPTION FOR f4_public_reader FROM postgres;
+
+-- S18: re-enable the candidate-list freeze.
+ALTER TABLE public.candidates ENABLE TRIGGER trg_candidates_frozen_during_voting;

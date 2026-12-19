@@ -2,8 +2,6 @@
 -- (The app.ballot_hmac_key provisioning steps were removed 2026-10-08 along
 --  with the HMAC layer itself -- see migration_drop_ballot_hmac.sql.)
 
-UPDATE election_settings SET current_phase = 'VOTING', voting_start = NOW() WHERE id = 1;
-
 -- Wipe ALL election-scoped data. admin_sessions must be truncated in the same
 -- CASCADE statement as vote_audit_log: vote_audit_log.admin_id -> admin_sessions
 -- is ON DELETE RESTRICT (migration_fix_admin_id_fk.sql), so a combined TRUNCATE
@@ -29,3 +27,7 @@ SELECT
   '+1555' || LPAD(i::text, 7, '0') AS phone,
   TRUE AS is_active
 FROM generate_series(1, 300) AS i;
+
+-- Open voting LAST: from item 54 the candidate list is frozen once the phase
+-- is VOTING or later, so candidates must be loaded first.
+UPDATE election_settings SET current_phase = 'VOTING', voting_start = NOW() WHERE id = 1;
