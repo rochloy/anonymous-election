@@ -35,6 +35,10 @@
 --   S14 every public table has RLS enabled
 --   S15 item-51 end state: no photo_url column on candidates, and no
 --       photo_url reference in the f4_candidates/f4_results bodies
+--   S16 item-53 end state: both digital vote writers reject inactive
+--       candidates (F3)
+--   S17 item-53 end state: f4_results totalVotes counts only active-
+--       candidate ballots, reconciling with the published list (F3)
 
 \echo '=== db-security suite: start ==='
 
@@ -241,6 +245,26 @@ END IF;
 IF pg_get_functiondef('public.f4_candidates()'::regprocedure) LIKE '%photo_url%'
    OR pg_get_functiondef('public.f4_results(text)'::regprocedure) LIKE '%photo_url%' THEN
   RAISE EXCEPTION 'DB-SECURITY-FAIL S15: an f4 public RPC still references photo_url.';
+END IF;
+END $$;
+
+-- S16/S17 are definition checks (read-only) so the suite stays safe for
+-- `hosted` mode.
+\echo '--- S16: digital vote writers reject inactive candidates (item 53) ---'
+DO $$ BEGIN
+IF pg_get_functiondef('private.cast_anonymous_digital_vote(text,uuid)'::regprocedure)
+     !~ 'FROM candidates WHERE id = p_candidate_id AND is_active = TRUE\) THEN'
+   OR pg_get_functiondef('private.submit_anonymous_vote(character varying,uuid)'::regprocedure)
+     !~ 'FROM candidates WHERE id = p_candidate_id AND is_active = TRUE\) THEN' THEN
+  RAISE EXCEPTION 'DB-SECURITY-FAIL S16: a digital vote writer lacks the candidate is_active guard.';
+END IF;
+END $$;
+
+\echo '--- S17: f4_results totalVotes counts only active candidates (item 53) ---'
+DO $$ BEGIN
+IF pg_get_functiondef('public.f4_results(text)'::regprocedure)
+     !~ 'INTO v_total_votes\s+FROM public\.ballots AS b\s+JOIN public\.candidates AS c ON c\.id = b\.candidate_id\s+WHERE c\.is_active = true;' THEN
+  RAISE EXCEPTION 'DB-SECURITY-FAIL S17: f4_results totalVotes does not reconcile with the active-candidate list.';
 END IF;
 END $$;
 

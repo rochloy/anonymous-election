@@ -1,6 +1,6 @@
 -- test_db_security_sabotage.sql
 --
--- DELIBERATELY breaks six security invariants to prove the suite can fail
+-- DELIBERATELY breaks nine security invariants to prove the suite can fail
 -- (the test-a-guard-against-known-bad-input rule). Used only by
 -- `scripts/test-db-security.sh prove-red` against the DISPOSABLE LOCAL
 -- FIXTURE. Refuses to run if the database looks Supabase-provisioned.
@@ -13,6 +13,8 @@
 --   default-privilege grant of SELECT on tables to anon          [S04]
 --   backup_sabotage schema holding co-located member/ballot data [S13]
 --   candidates.photo_url column re-added                          [S15]
+--   is_active guard stripped from both digital vote writers      [S16]
+--   f4_results totalVotes counts ballots for inactive candidates [S17]
 --
 -- Undo with test_db_security_restore.sql.
 
@@ -40,3 +42,22 @@ INSERT INTO backup_sabotage.leak
 VALUES (gen_random_uuid(), 'PAPER:sabotage', gen_random_uuid());
 
 ALTER TABLE public.candidates ADD COLUMN photo_url text;
+
+-- S16: strip the candidate is_active guard (marker makes restore exact).
+DO $$ BEGIN
+EXECUTE replace(pg_get_functiondef('private.cast_anonymous_digital_vote(text,uuid)'::regprocedure),
+  'p_candidate_id AND is_active = TRUE) THEN', 'p_candidate_id AND /*S16-SABOTAGE*/ TRUE) THEN');
+EXECUTE replace(pg_get_functiondef('private.submit_anonymous_vote(character varying,uuid)'::regprocedure),
+  'p_candidate_id AND is_active = TRUE) THEN', 'p_candidate_id AND /*S16-SABOTAGE*/ TRUE) THEN');
+END $$;
+
+-- S17: un-reconcile totalVotes (f4_public_reader-owned: item-49 role dance).
+GRANT f4_public_reader TO postgres WITH SET OPTION;
+GRANT CREATE ON SCHEMA public TO f4_public_reader;
+DO $$ DECLARE d text := pg_get_functiondef('public.f4_results(text)'::regprocedure); BEGIN
+SET LOCAL ROLE f4_public_reader;
+EXECUTE regexp_replace(d, '(JOIN public\.candidates AS c ON c\.id = b\.candidate_id\s+WHERE) c\.is_active = true;',
+  '\1 /*S17-SABOTAGE*/ true;');
+END $$;
+REVOKE CREATE ON SCHEMA public FROM f4_public_reader;
+REVOKE SET OPTION FOR f4_public_reader FROM postgres;
