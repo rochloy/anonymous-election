@@ -94,9 +94,10 @@ case "$MODE" in
     echo "########## 2/4 run suite — MUST FAIL ##########"
     RED_OUT="$(run_suite local)"; RED_RC=$?
     echo "$RED_OUT"
+    RED_OK=1
     if [ $RED_RC -eq 0 ]; then
       echo ">>> PROVE-RED FAILED: the suite passed against a sabotaged database (structurally incapable of failing)."
-      exit 1
+      RED_OK=0
     fi
     MISSING=""
     for ID in S01 S02 S03 S04 S06 S08 S13 S15 S16 S17; do
@@ -104,16 +105,17 @@ case "$MODE" in
     done
     if [ -n "$MISSING" ]; then
       echo ">>> PROVE-RED FAILED: expected check(s) did not fire:$MISSING"
-      exit 1
+      RED_OK=0
     fi
-    echo ">>> RED CONFIRMED (every expected check fired against known-bad state)"
+    [ $RED_OK -eq 1 ] && echo ">>> RED CONFIRMED (every expected check fired against known-bad state)"
     echo
     echo "########## 3/4 restore ##########"
     psql_mutate "$RESTORE" | grep -vE '^\s*$'
     [ "${PIPESTATUS[0]}" -eq 0 ] || { echo ">>> restore FAILED — fixture left sabotaged; rebuild it"; exit 1; }
     echo
     echo "########## 4/4 run suite — MUST PASS ##########"
-    run_suite local
+    run_suite local || exit 1
+    [ $RED_OK -eq 1 ] || { echo ">>> fixture restored, but the RED phase was incomplete — FAILURE"; exit 1; }
     ;;
   *)
     echo "usage: $0 [local|hosted|prove-red]" >&2
