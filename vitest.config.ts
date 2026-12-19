@@ -18,6 +18,7 @@ export default defineConfig({
       'candidates-freeze.test.ts',
       'phase-integrity.test.ts',
       'admin-data-quality.test.ts',
+      'hardening-leftovers.test.ts',
     ],
     clearMocks: true,
   },

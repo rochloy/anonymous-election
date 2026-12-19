@@ -77,6 +77,33 @@ per-view access log were designed (`docs/specs/2026-09-17-v0.13.0-anonymity-desi
 who resolves disputes but must not run PII purge). At that point role separation becomes a genuine
 control and should be built (design + additive-implementation notes in the backlog doc above).
 
+### Digital-voting reservation release (pentest F2) — latent, documented
+
+`private.release_digital_voting_reservation(p_token_hash)` deletes the digital credential and clears
+the token's reservation fields, but does **not** delete the `digital_credential_reservations` row.
+`redeem_voting_token` therefore sees the stale reservation as still active and refuses a fresh
+redemption until the reservation TTL expires (default 15 minutes) — contrary to the "release"
+wording.
+
+**Why this is an accepted, latent residual:** the function is unreachable through the current UI —
+there is no cancel control, and `digital_write_mode` is `LEGACY` in the deployed configuration and
+no admin API sets it (grepped: every reference in `app/` reads it). It only
+matters in `TWO_PHASE` mode with an operator-visible cancel path.
+
+**Revisit trigger:** enabling `TWO_PHASE` digital write mode, or exposing any release/cancel action
+to callers. Fix then: delete the reservation row (or cascade it with the credential) inside
+`release_digital_voting_reservation`, and add a round-trip test (redeem → release → redeem).
+
+### Public endpoint rate limiting and the receipt-code oracle (pentest F5)
+
+Since v0.23.0 the proxy applies generous per-IP limits to the public endpoints (`/api/results`,
+`/api/candidates`, `/api/election/status`, `/api/verify` at 300/min prod; `/api/auth/verify-token`
+at 300/min; `/api/vote*` at 600/min), in buckets separate from the admin limiter. The `/verify` and
+`/results` endpoints still expose a receipt-code existence oracle (the receipt suffix is ≈40 bits);
+the entropy bound is the primary control and the rate limit is defense-in-depth. The limits are
+deliberately loose so a shared NAT (polling station) is not locked out; invalid-token handling and
+per-vote limits remain in the database RPCs.
+
 ## GDPR / Real-PII Readiness
 
 > ## ⚠️ Status: PARTIALLY REMEDIATED — do not treat as real-PII clearance.

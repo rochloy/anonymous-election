@@ -4,6 +4,7 @@ import { requireAdmin, requireAdminWithCsrf, getAdminSession } from '../auth';
 import crypto from 'crypto';
 import { validateEmail, validatePhone, validateLength, INPUT_LIMITS } from '@/lib/input-validation';
 import { insertAuditLog } from '@/lib/audit-log';
+import { logError } from '@/lib/safe-log';
 
 interface CSVRow {
   full_name?: string;
@@ -22,11 +23,14 @@ function parseCSV(text: string): CSVRow[] {
   const headers = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/^"|"$/g, ''));
   const records: CSVRow[] = [];
 
-  // Sanitize cell values to prevent formula injection (CSV injection)
-  // Prefix values starting with =, +, -, @, \t, \r with a single quote
-  function sanitizeCell(val: string): string {
-    if (/^[=+\-@\t\r]/.test(val)) {
-      return "'" + val;
+  // Import is not a spreadsheet: values must be stored exactly as the
+  // member's data. Undo only the export-side formula guard (the members CSV
+  // export prefixes values starting with =, +, -, @, TAB, CR with a single
+  // quote), so a round-tripped export imports back unchanged and no
+  // legitimate value is ever altered on the way in.
+  function unsanitizeCell(val: string): string {
+    if (val.length > 1 && val[0] === "'" && /^[=+\-@\t\r]/.test(val.slice(1))) {
+      return val.slice(1);
     }
     return val;
   }
@@ -73,8 +77,7 @@ function parseCSV(text: string): CSVRow[] {
       if (val.startsWith('"') && val.endsWith('"')) {
         val = val.slice(1, -1).replace(/""/g, '"');
       }
-      // Don't sanitize phone field - it legitimately starts with + (country code)
-      record[header] = header === 'phone' ? val : sanitizeCell(val);
+      record[header] = unsanitizeCell(val);
     });
 
     if (record.full_name || record.name) {
@@ -121,12 +124,22 @@ export async function POST(req: Request) {
       );
     }
 
-    const { data: elig } = await supabaseServer
+    const { data: elig, error: eligError } = await supabaseServer
       .from('election_settings')
       .select('age_requirement_enabled, minimum_voting_age, undetermined_eligibility_defaults_ineligible, voting_start')
       .eq('id', 1)
       .single();
-    const ageEnabled = !!elig?.age_requirement_enabled;
+    if (eligError || !elig) {
+      logError(
+        'admin/members-import eligibility settings read failed',
+        eligError ?? new Error('Election settings not found')
+      );
+      return NextResponse.json(
+        { error: 'Could not read election settings; no members were imported. Please retry.' },
+        { status: 500 }
+      );
+    }
+    const ageEnabled = !!elig.age_requirement_enabled;
     const minAge = elig?.minimum_voting_age ?? null;
     const undeterminedIneligible = elig?.undetermined_eligibility_defaults_ineligible ?? true;
     // Age is measured as of voting_start; fall back to current date when unset.

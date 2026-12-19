@@ -3,11 +3,21 @@ import { supabaseServer } from '@/lib/supabase-server';
 import crypto from 'crypto';
 import { validationError, notFoundError } from '@/lib/api-errors';
 import { logError } from '@/lib/safe-log';
+import { isValidRawToken } from '@/lib/input-validation';
 
 export async function POST(req: Request) {
   try {
-    const { rawToken } = await req.json();
-    if (!rawToken) return validationError('Token required');
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return validationError('Invalid request body');
+    }
+    const rawToken = body && typeof body === 'object' ? (body as { rawToken?: unknown }).rawToken : undefined;
+    if (typeof rawToken !== 'string' || rawToken.length === 0) return validationError('Token required');
+    // Tokens are 64 hex chars (crypto.randomBytes(32).toString('hex')). Reject
+    // anything else at the boundary instead of hashing arbitrary input.
+    if (!isValidRawToken(rawToken)) return validationError('Invalid token format');
 
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
 

@@ -162,6 +162,34 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: phoneValidation.error }, { status: 400 });
     }
 
+    // Eligibility inputs are resolved BEFORE creation so a transient settings
+    // read failure cannot fall through to the ELIGIBLE table default: fail
+    // closed (500) and create nothing.
+    const eligibilityRequested = dobProvided || assertedProvided;
+    let ageEnabled = false;
+    let minAge: number | null = null;
+    let asOf = new Date();
+    if (eligibilityRequested) {
+      const { data: elig, error: eligError } = await supabaseServer
+        .from('election_settings')
+        .select('age_requirement_enabled, minimum_voting_age, voting_start')
+        .eq('id', 1)
+        .single();
+      if (eligError || !elig) {
+        logError(
+          'admin/members-manage eligibility settings read failed',
+          eligError ?? new Error('Election settings not found')
+        );
+        return NextResponse.json(
+          { error: 'Could not read election settings; the member was not created. Please retry.' },
+          { status: 500 }
+        );
+      }
+      ageEnabled = !!elig.age_requirement_enabled;
+      minAge = elig.minimum_voting_age ?? null;
+      asOf = elig.voting_start ? new Date(elig.voting_start) : new Date();
+    }
+
     const trimmedMemberCode = typeof member_code === 'string' ? member_code.trim() : null;
     const { data, error } = await supabaseServer.rpc('create_member', {
       p_full_name: full_name,
@@ -188,16 +216,7 @@ export async function POST(req: Request) {
     // in-memory — the DOB is NEVER persisted or logged. Safe in all phases:
     // the table default is ELIGIBLE, so this can only restrict (AGE_UNDER_MIN)
     // or affirm the default — never expand eligibility during VOTING.
-    if (dobProvided || assertedProvided) {
-      const { data: elig } = await supabaseServer
-        .from('election_settings')
-        .select('age_requirement_enabled, minimum_voting_age, voting_start')
-        .eq('id', 1)
-        .single();
-      const ageEnabled = !!elig?.age_requirement_enabled;
-      const minAge = elig?.minimum_voting_age ?? null;
-      const asOf = elig?.voting_start ? new Date(elig.voting_start) : new Date();
-
+    if (eligibilityRequested) {
       let votingEligible = true;
       let eligibilityReason = 'ELIGIBLE';
       let eligibilitySource = 'SYSTEM_DEFAULT';
@@ -221,7 +240,7 @@ export async function POST(req: Request) {
         eligibilitySource = 'SYSTEM_RECOMPUTE';
       }
 
-      await supabaseServer
+      const { error: eligUpdateError } = await supabaseServer
         .from('members')
         .update({
           voting_eligible: votingEligible,
@@ -229,6 +248,31 @@ export async function POST(req: Request) {
           eligibility_source: eligibilitySource,
         })
         .eq('id', data.id);
+
+      if (eligUpdateError) {
+        logError('admin/members-manage eligibility update failed', eligUpdateError);
+        // Fail closed: the row was created with the ELIGIBLE table default, so
+        // a member whose computed eligibility could not be stored must not be
+        // left eligible.
+        const { error: failClosedError } = await supabaseServer
+          .from('members')
+          .update({
+            voting_eligible: false,
+            eligibility_reason: 'UNDETERMINED',
+            eligibility_source: 'SYSTEM_RECOMPUTE',
+          })
+          .eq('id', data.id);
+        if (failClosedError) {
+          logError('admin/members-manage fail-closed eligibility update failed', failClosedError);
+        }
+        return NextResponse.json(
+          {
+            error:
+              'Member created but eligibility could not be saved. Review this member before voting opens.',
+          },
+          { status: 500 }
+        );
+      }
     }
 
     const auditResult = await insertAuditLog({

@@ -6,6 +6,7 @@ import {
   logRateLimitDenied,
   logRateLimitFault,
 } from '@/lib/rate-limit';
+import type { RateLimitSurface } from '@/lib/rate-limit';
 
 // Distributed rate limiter using Supabase (per-IP, 120 req/min in production, 1000 in dev).
 // Uses a sliding window with atomic increments via SECURITY DEFINER RPC.
@@ -13,6 +14,39 @@ import {
 const WINDOW_SECONDS = 60;
 const MAX_HITS = process.env.NODE_ENV === 'production' ? 120 : 1000;
 const isProd = process.env.NODE_ENV === 'production';
+
+// F5: public endpoints get generous per-IP ceilings in their own namespaced
+// buckets, so public traffic can neither drain the admin allowance nor be
+// blocked under normal voting load. A polling station or shared community
+// network can put many voters behind one NAT address during a voting rush, so
+// these limits are deliberately loose; the strict per-token / per-vote rules
+// stay in the RPCs. Faults fail open, matching the admin limiter.
+const PUBLIC_READ_PATHS = ['/api/results', '/api/candidates', '/api/election/status', '/api/verify'];
+
+type ProxyLimit = { surface: RateLimitSurface; identifier: string; max: number };
+
+function matchesPath(pathname: string, base: string): boolean {
+  return pathname === base || pathname.startsWith(base + '/');
+}
+
+function resolveRateLimit(req: NextRequest): ProxyLimit | null {
+  const pathname = req.nextUrl.pathname;
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0] || 'unknown';
+
+  if (pathname.startsWith('/api/admin')) {
+    return { surface: 'admin_proxy', identifier: ip, max: MAX_HITS };
+  }
+  if (PUBLIC_READ_PATHS.some(base => matchesPath(pathname, base))) {
+    return { surface: 'public_read', identifier: `public_read:${ip}`, max: isProd ? 300 : 3000 };
+  }
+  if (matchesPath(pathname, '/api/auth/verify-token')) {
+    return { surface: 'verify_token', identifier: `verify_token:${ip}`, max: isProd ? 300 : 3000 };
+  }
+  if (matchesPath(pathname, '/api/vote')) {
+    return { surface: 'public_vote', identifier: `public_vote:${ip}`, max: isProd ? 600 : 6000 };
+  }
+  return null;
+}
 
 // F14 Tier-2: per-request CSP nonce. Prod: 'self' 'nonce-<n>' 'strict-dynamic'
 // (no 'unsafe-inline'/'unsafe-eval'). Dev appends 'unsafe-eval' (React/Next dev
@@ -64,20 +98,19 @@ export async function proxy(req: NextRequest) {
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', csp);
 
-  if (req.nextUrl.pathname.startsWith('/api/admin')) {
-    const ip = req.headers.get('x-forwarded-for')?.split(',')[0] || 'unknown';
-
+  const limit = resolveRateLimit(req);
+  if (limit) {
     try {
       const { data, error } = await supabaseServer.rpc('check_rate_limit', {
-        p_identifier: ip,
+        p_identifier: limit.identifier,
         p_window_seconds: WINDOW_SECONDS,
-        p_max_requests: MAX_HITS,
+        p_max_requests: limit.max,
       });
 
       const rateLimitOutcome = classifyRateLimitResult({ data, error });
 
       if (rateLimitOutcome === 'deny') {
-        logRateLimitDenied('admin_proxy');
+        logRateLimitDenied(limit.surface);
         const deniedResponse = NextResponse.json(
           { error: 'Rate limit exceeded', retryAfter: WINDOW_SECONDS },
           { status: 429, headers: { 'Retry-After': String(WINDOW_SECONDS) } }
@@ -87,13 +120,13 @@ export async function proxy(req: NextRequest) {
       }
 
       if (rateLimitOutcome === 'fault') {
-        logRateLimitFault('admin_proxy');
+        logRateLimitFault(limit.surface);
         // Fail open - allow request if rate limiter fails (keep the CSP header)
         return response;
       }
     } catch (err) {
       void err;
-      logRateLimitFault('admin_proxy');
+      logRateLimitFault(limit.surface);
       // Fail open (keep the CSP header)
       return response;
     }

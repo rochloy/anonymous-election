@@ -6,13 +6,12 @@ import dotenv from 'dotenv';
 
 dotenv.config({ path: '.env.local' });
 
-// Sanitize cell values to prevent formula injection (CSV injection)
-// Prefix values starting with =, +, -, @, \t, \r with a single quote
-// But skip phone field - it legitimately starts with + (country code)
-function sanitizeCell(val, header) {
-  if (header === 'phone') return val;
-  if (/^[=+\-@\t\r]/.test(val)) {
-    return "'" + val;
+// Import is not a spreadsheet: values must be stored exactly as the member's
+// data. Undo only the export-side formula guard (the members CSV export
+// prefixes values starting with =, +, -, @, TAB, CR with a single quote).
+function unsanitizeCell(val) {
+  if (val.length > 1 && val[0] === "'" && /^[=+\-@\t\r]/.test(val.slice(1))) {
+    return val.slice(1);
   }
   return val;
 }
@@ -79,8 +78,7 @@ function parseCSV(text) {
       if (val.startsWith('"') && val.endsWith('"')) {
         val = val.slice(1, -1).replace(/""/g, '"');
       }
-      // Don't sanitize phone field - it legitimately starts with + (country code)
-      record[header] = header === 'phone' ? val : sanitizeCell(val);
+      record[header] = unsanitizeCell(val);
     });
 
     if (record.full_name || record.email) {

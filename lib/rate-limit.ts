@@ -18,14 +18,17 @@ export function classifyRateLimitResult(params: {
   return 'fault';
 }
 
-type RateLimitSurface =
+export type RateLimitSurface =
   | 'admin_login'
   | 'admin_proxy'
   | 'legacy_vote'
   | 'admin_members_search'
   | 'nominate_submit'
   | 'nominate_search_ip'
-  | 'nominate_search_token';
+  | 'nominate_search_token'
+  | 'public_read'
+  | 'verify_token'
+  | 'public_vote';
 
 export function logRateLimitDenied(surface: RateLimitSurface): void {
   console.warn('[rate-limit]', { event: 'limit_denied', surface });

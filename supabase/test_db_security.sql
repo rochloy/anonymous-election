@@ -328,5 +328,28 @@ IF v_def IS NULL
 END IF;
 END $$;
 
+\echo '--- S22: nomination adjudication guards inactive members/candidates (item 57) ---'
+DO $$ DECLARE v_def text; BEGIN
+v_def := pg_get_functiondef('private.adjudicate_nomination(text,uuid,uuid[],uuid,text,text,uuid,text)'::regprocedure);
+IF (SELECT count(*) FROM regexp_matches(v_def, 'is_active = TRUE', 'g')) < 2
+   OR position('Nominee member not found or inactive' in v_def) = 0
+   OR position('Candidate not found or inactive' in v_def) = 0 THEN
+  RAISE EXCEPTION 'DB-SECURITY-FAIL S22: adjudicate_nomination lacks the inactive member/candidate guards.';
+END IF;
+END $$;
+
+\echo '--- S23: audit chain and rate limiter writes are serialized (item 58) ---'
+DO $$ DECLARE v_audit text; v_rate text; BEGIN
+v_audit := pg_get_functiondef('public.insert_audit_log(text,uuid,uuid,jsonb)'::regprocedure);
+v_rate  := pg_get_functiondef('public.check_rate_limit(text,integer,integer)'::regprocedure);
+IF v_audit !~ $r$pg_advisory_xact_lock\(hashtextextended\('vote_audit_log_chain', 0\)\)$r$
+   OR v_audit !~ 'clock_timestamp\(\)' THEN
+  RAISE EXCEPTION 'DB-SECURITY-FAIL S23: insert_audit_log is not serialized on the chain lock with clock_timestamp().';
+END IF;
+IF v_rate !~ $r$pg_advisory_xact_lock\(hashtextextended\('rate_limit:' \|\| p_identifier, 0\)\)$r$ THEN
+  RAISE EXCEPTION 'DB-SECURITY-FAIL S23: check_rate_limit is not serialized per identifier.';
+END IF;
+END $$;
+
 \echo '=== db-security suite: all checks executed ==='
 SELECT 'SUITE-COMPLETE' AS marker;

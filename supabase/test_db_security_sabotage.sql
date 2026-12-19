@@ -78,3 +78,17 @@ ALTER TABLE public.election_settings DISABLE TRIGGER trg_election_dates_phase;
 
 -- S21: drop the audit-log personal-data constraint.
 ALTER TABLE public.vote_audit_log DROP CONSTRAINT IF EXISTS vote_audit_log_no_personal_data_chk;
+
+-- S22: strip the is_active guards from adjudicate_nomination (marker for exact restore).
+DO $$ BEGIN
+EXECUTE replace(pg_get_functiondef('private.adjudicate_nomination(text,uuid,uuid[],uuid,text,text,uuid,text)'::regprocedure),
+  'AND is_active = TRUE', 'AND /*S22-SABOTAGE*/ TRUE');
+END $$;
+
+-- S23: strip the advisory locks from insert_audit_log and check_rate_limit (marker for exact restore).
+DO $$ BEGIN
+EXECUTE replace(pg_get_functiondef('public.insert_audit_log(text,uuid,uuid,jsonb)'::regprocedure),
+  'pg_advisory_xact_lock', '/*S23-SABOTAGE*/ pg_sleep');
+EXECUTE replace(pg_get_functiondef('public.check_rate_limit(text,integer,integer)'::regprocedure),
+  'pg_advisory_xact_lock', '/*S23-SABOTAGE*/ pg_sleep');
+END $$;

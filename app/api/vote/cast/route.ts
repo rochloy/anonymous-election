@@ -4,7 +4,17 @@ import { logError } from '@/lib/safe-log';
 
 export async function POST(req: Request) {
   try {
-    const { credential, candidateId } = await req.json();
+    // Malformed or non-object JSON is a client error (400), not a 500.
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ success: false, message: 'Invalid request body' }, { status: 400 });
+    }
+    const { credential, candidateId } = (body && typeof body === 'object' ? body : {}) as {
+      credential?: unknown;
+      candidateId?: unknown;
+    };
 
     if (!credential || typeof credential !== 'string' || !candidateId || typeof candidateId !== 'string') {
       return NextResponse.json({ success: false, message: 'Missing input' }, { status: 400 });

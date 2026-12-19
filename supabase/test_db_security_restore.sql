@@ -55,3 +55,17 @@ ALTER TABLE public.vote_audit_log
       'full_name', 'member_name', 'member_code', 'email', 'phone', 'participation_date'
     ])
   );
+
+-- S22: restore the is_active guards in adjudicate_nomination.
+DO $$ BEGIN
+EXECUTE replace(pg_get_functiondef('private.adjudicate_nomination(text,uuid,uuid[],uuid,text,text,uuid,text)'::regprocedure),
+  'AND /*S22-SABOTAGE*/ TRUE', 'AND is_active = TRUE');
+END $$;
+
+-- S23: restore the advisory locks in insert_audit_log and check_rate_limit.
+DO $$ BEGIN
+EXECUTE replace(pg_get_functiondef('public.insert_audit_log(text,uuid,uuid,jsonb)'::regprocedure),
+  '/*S23-SABOTAGE*/ pg_sleep', 'pg_advisory_xact_lock');
+EXECUTE replace(pg_get_functiondef('public.check_rate_limit(text,integer,integer)'::regprocedure),
+  '/*S23-SABOTAGE*/ pg_sleep', 'pg_advisory_xact_lock');
+END $$;
