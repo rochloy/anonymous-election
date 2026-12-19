@@ -384,8 +384,10 @@ fixture**, not a provisioning tool: one run resets the database to a single know
 
 Procedure:
 
-1. Run `supabase/schema.sql` against an **empty** database (SQL Editor or psql as the
-   project's `postgres` role). It is self-contained: it creates the `extensions` schema,
+1. Run `supabase/schema.sql` against an **empty** database with psql as the project's
+   `postgres` role: `psql -X -v ON_ERROR_STOP=1 --single-transaction -f supabase/schema.sql`.
+   Not the SQL Editor — the file contains pg_dump's `\restrict`/`\unrestrict` psql
+   meta-commands, and single-transaction guarantees a failed run leaves nothing behind. It is self-contained: it creates the `extensions` schema,
    the required extensions (`uuid-ossp`, `pg_trgm`, `pgcrypto`), and the `f4_public_reader`
    role, then builds all application schemas verbatim. Do NOT also replay the historical
    migration list — the baseline already includes items 1–53.

@@ -18,9 +18,11 @@
 --
 -- Undo with test_db_security_restore.sql.
 
+-- Positive fixture identity check; the runner executes this file with
+-- ON_ERROR_STOP=1 --single-transaction, so a refusal aborts everything.
 DO $$ BEGIN
-IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='auth') THEN
-  RAISE EXCEPTION 'REFUSING TO SABOTAGE: this database looks Supabase-provisioned (auth schema present). Sabotage is for the disposable local fixture only.';
+IF current_database() !~ '^ae_.*_test$' OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='auth') THEN
+  RAISE EXCEPTION 'REFUSING: % is not the disposable local fixture (need ae_*_test and no auth schema).', current_database();
 END IF;
 END $$;
 
@@ -59,5 +61,6 @@ SET LOCAL ROLE f4_public_reader;
 EXECUTE regexp_replace(d, '(JOIN public\.candidates AS c ON c\.id = b\.candidate_id\s+WHERE) c\.is_active = true;',
   '\1 /*S17-SABOTAGE*/ true;');
 END $$;
+RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM f4_public_reader;
 REVOKE SET OPTION FOR f4_public_reader FROM postgres;

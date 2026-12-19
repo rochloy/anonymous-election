@@ -25,7 +25,9 @@ A privacy-first voting system for a 300-member community electing a Committee He
 > (`uuid-ossp`, `pg_trgm`, `pgcrypto`), and the `f4_public_reader` role, then builds the
 > schema verbatim.
 >
-> To rebuild a fresh environment: run `supabase/schema.sql` against an **empty** database,
+> To rebuild a fresh environment: run `supabase/schema.sql` against an **empty** database
+> with psql (`psql -X -v ON_ERROR_STOP=1 --single-transaction -f supabase/schema.sql`; not
+> the SQL Editor — the file uses psql meta-commands),
 > apply any migrations numbered above item 53 (none yet — check
 > `docs/TECHNICAL_GUIDE.md`), optionally run `supabase/seed.sql`, then verify with
 > `npm run test:db-security` — the standing 17-check security suite is the baseline's

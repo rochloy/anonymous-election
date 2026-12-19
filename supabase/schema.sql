@@ -7,8 +7,12 @@
 -- this lineage replaced was mechanically disarmed by F15.
 --
 -- How to rebuild a fresh Supabase project:
---   1. Run this file in the SQL Editor (or psql as the project's postgres
---      role) against an EMPTY database. It is self-contained: it creates the
+--   1. Run this file with psql as the project's postgres role against an
+--      EMPTY database:
+--        psql -X -v ON_ERROR_STOP=1 --single-transaction -f supabase/schema.sql
+--      (NOT the SQL Editor: the \restrict/\unrestrict lines are psql
+--      meta-commands; single-transaction means a failure leaves nothing
+--      half-built and no temporary F4 grants behind). It is self-contained: it creates the
 --      extensions schema, the required extensions (uuid-ossp, pg_trgm, pgcrypto), and
 --      the f4_public_reader role. Supabase stock roles (anon, authenticated,
 --      service_role, supabase_admin) are assumed to exist.

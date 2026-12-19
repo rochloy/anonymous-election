@@ -2,6 +2,12 @@
 --
 -- Exact undo of test_db_security_sabotage.sql. Idempotent.
 
+DO $$ BEGIN
+IF current_database() !~ '^ae_.*_test$' OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname='auth') THEN
+  RAISE EXCEPTION 'REFUSING: % is not the disposable local fixture (need ae_*_test and no auth schema).', current_database();
+END IF;
+END $$;
+
 REVOKE SELECT ON public.candidates FROM anon;
 REVOKE USAGE ON SCHEMA private FROM anon;
 DROP FUNCTION IF EXISTS private.sabotage_canary();
@@ -30,5 +36,6 @@ IF d LIKE '%/*S17-SABOTAGE*/%' THEN
   EXECUTE replace(d, 'WHERE /*S17-SABOTAGE*/ true;', 'WHERE c.is_active = true;');
 END IF;
 END $$;
+RESET ROLE;
 REVOKE CREATE ON SCHEMA public FROM f4_public_reader;
 REVOKE SET OPTION FOR f4_public_reader FROM postgres;
